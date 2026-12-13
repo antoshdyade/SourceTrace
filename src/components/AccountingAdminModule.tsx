@@ -76,6 +76,8 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
   const [planSeats, setPlanSeats] = useState('25');
   const [planAiDetect, setPlanAiDetect] = useState(true);
   const [planGrammar, setPlanGrammar] = useState(true);
+  const [planPlagiarismRemover, setPlanPlagiarismRemover] = useState(true);
+  const [planAiRemover, setPlanAiRemover] = useState(true);
   const [planWebSearch, setPlanWebSearch] = useState(true);
   const [planBulkUpload, setPlanBulkUpload] = useState(true);
   const [planPdfExport, setPlanPdfExport] = useState(true);
@@ -86,15 +88,37 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
   const [syncExistingOnPlanEdit, setSyncExistingOnPlanEdit] = useState(true);
   const [confirmDeletePlanId, setConfirmDeletePlanId] = useState<string | null>(null);
 
-  // Registered Users Management state
+  // Registered Users Management state (includes user type, plan, cycle, quotas & status)
   const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | AccountRole>('all');
   const [showNewUser, setShowNewUser] = useState(false);
   const [newUserFullName, setNewUserFullName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserRole, setNewUserRole] = useState<AccountRole>('subscriber');
+  const [newUserStatus, setNewUserStatus] = useState<'active' | 'suspended'>('active');
   const [newUserTenantId, setNewUserTenantId] = useState('');
-  const [editingUser, setEditingUser] = useState<(UserAccount & { newPassword?: string }) | null>(null);
+  const [newUserOrgName, setNewUserOrgName] = useState('');
+  const [newUserPlanId, setNewUserPlanId] = useState(adminState.plans[0]?.id ?? 'plan-trial');
+  const [newUserBillingCycle, setNewUserBillingCycle] = useState<BillingCycle>('monthly');
+  const [newUserDurationDays, setNewUserDurationDays] = useState('30');
+  const [newUserGenInvoice, setNewUserGenInvoice] = useState(false);
+  const [editingUser, setEditingUser] = useState<
+    | (UserAccount & {
+        newPassword?: string;
+        organizationName?: string;
+        planId?: string;
+        billingCycle?: BillingCycle;
+        subscriptionStatus?: SubscriptionStatus;
+        maxPapersQuota?: number;
+        monthlyWordQuota?: number;
+        extraCreditPapers?: number;
+        extraCreditWords?: number;
+        extendDays?: string;
+        resetUsage?: boolean;
+      })
+    | null
+  >(null);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
 
   // API key state
@@ -271,6 +295,8 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
           seatsIncluded: Number(planSeats),
           aiDetectionIncluded: planAiDetect,
           grammarCheckIncluded: planGrammar,
+          plagiarismRemoverIncluded: planPlagiarismRemover,
+          aiRemoverIncluded: planAiRemover,
           webSearchIncluded: planWebSearch,
           bulkUploadIncluded: planBulkUpload,
           pdfExportIncluded: planPdfExport,
@@ -324,7 +350,13 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
           email: newUserEmail,
           password: newUserPassword,
           role: newUserRole,
+          status: newUserStatus,
           tenantId: newUserTenantId || undefined,
+          organizationName: newUserTenantId ? undefined : newUserOrgName,
+          planId: newUserTenantId ? undefined : newUserPlanId,
+          billingCycle: newUserTenantId ? undefined : newUserBillingCycle,
+          durationDays: newUserTenantId ? undefined : Number(newUserDurationDays || 30),
+          generateInvoice: newUserTenantId ? false : newUserGenInvoice,
         }),
       });
       const data = await readJsonSafe<{ error?: string }>(res);
@@ -334,7 +366,10 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
       setNewUserEmail('');
       setNewUserPassword('');
       setNewUserRole('subscriber');
+      setNewUserStatus('active');
       setNewUserTenantId('');
+      setNewUserOrgName('');
+      setNewUserGenInvoice(false);
     });
   };
 
@@ -352,11 +387,33 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
           tenantId: editingUser.tenantId,
           status: editingUser.status ?? 'active',
           newPassword: editingUser.newPassword || undefined,
+          organizationName: editingUser.organizationName,
+          planId: editingUser.planId,
+          billingCycle: editingUser.billingCycle,
+          subscriptionStatus: editingUser.subscriptionStatus,
+          maxPapersQuota: editingUser.maxPapersQuota,
+          monthlyWordQuota: editingUser.monthlyWordQuota,
+          extraCreditPapers: editingUser.extraCreditPapers,
+          extraCreditWords: editingUser.extraCreditWords,
+          extendDays: editingUser.extendDays ? Number(editingUser.extendDays) : undefined,
+          resetUsage: editingUser.resetUsage ?? false,
         }),
       });
       const data = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'Failed to update user.');
       setEditingUser(null);
+    });
+  };
+
+  const handleQuickUserPlanChange = async (u: UserAccount, planId: string) => {
+    await runAction(`Assigning plan to ${u.fullName}...`, async () => {
+      const res = await apiFetch(`/api/admin/users/${u.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planId }),
+      });
+      const data = await readJsonSafe<{ error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || 'Failed to assign plan.');
     });
   };
 
@@ -630,19 +687,33 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Registered Users ({adminState.users?.length ?? 0})
+                Complete User, Type &amp; Plan Management ({adminState.users?.length ?? 0})
               </h2>
               <p className="text-xs text-slate-500">
-                Create accounts, assign roles or organizations, reset passwords, suspend access, or remove users.
+                Manage registered users, user types (Admin, Subscriber, Instructor, Student), assigned plans, quotas, expiry days, and account status.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 rounded-md border border-slate-200 bg-white p-0.5 text-xs">
+                {(['all', 'admin', 'subscriber', 'instructor', 'student'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setUserRoleFilter(r)}
+                    className={`rounded px-2.5 py-1 capitalize transition-colors ${
+                      userRoleFilter === r ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
               <input
                 type="search"
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="Search name, email, or role..."
-                className="w-56 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-slate-900 focus:outline-none"
+                placeholder="Search name, email, or plan..."
+                className="w-52 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-slate-900 focus:outline-none"
               />
               <button
                 type="button"
@@ -660,7 +731,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
 
           {showNewUser && (
             <form onSubmit={handleCreateUser} className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
-              <div className="text-sm font-semibold text-slate-900">Register New User Account</div>
+              <div className="text-sm font-semibold text-slate-900">Register New User, Type &amp; Subscription Plan</div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700">Full Name</label>
@@ -695,24 +766,37 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Role</label>
+                  <label className="block text-xs font-medium text-slate-700">User Type / Role</label>
                   <select
                     value={newUserRole}
                     onChange={(e) => setNewUserRole(e.target.value as AccountRole)}
                     className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
                   >
-                    <option value="subscriber">Subscriber (Customer)</option>
+                    <option value="subscriber">Subscriber (Customer Owner)</option>
+                    <option value="instructor">Instructor (Faculty Reviewer)</option>
+                    <option value="student">Student (Submitter)</option>
                     <option value="admin">Admin (Full Portal Access)</option>
                   </select>
                 </div>
-                <div className="sm:col-span-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Account Status</label>
+                  <select
+                    value={newUserStatus}
+                    onChange={(e) => setNewUserStatus(e.target.value as 'active' | 'suspended')}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                  >
+                    <option value="active">Active</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                </div>
+                <div>
                   <label className="block text-xs font-medium text-slate-700">Assign Organization / Workspace</label>
                   <select
                     value={newUserTenantId}
                     onChange={(e) => setNewUserTenantId(e.target.value)}
                     className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
                   >
-                    <option value="">Create new dedicated trial workspace automatically</option>
+                    <option value="">Create new dedicated workspace + plan</option>
                     {adminState.tenants.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.organizationName} ({t.contactEmail})
@@ -720,21 +804,93 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                     ))}
                   </select>
                 </div>
+
+                {!newUserTenantId && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">New Workspace Name</label>
+                      <input
+                        value={newUserOrgName}
+                        onChange={(e) => setNewUserOrgName(e.target.value)}
+                        placeholder="Leave blank for personal workspace"
+                        className="mt-1 w-full rounded-md border border-slate-200 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700">Subscription Plan</label>
+                      <select
+                        value={newUserPlanId}
+                        onChange={(e) => {
+                          const p = adminState.plans.find((x) => x.id === e.target.value);
+                          setNewUserPlanId(e.target.value);
+                          if (p) setNewUserDurationDays(String(p.durationDays));
+                        }}
+                        className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                      >
+                        {adminState.plans.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({sym}{p.monthlyPrice}/mo · {p.maxPapersQuota} papers)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700">Billing Cycle</label>
+                        <select
+                          value={newUserBillingCycle}
+                          onChange={(e) => setNewUserBillingCycle(e.target.value as BillingCycle)}
+                          className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="trial">Trial</option>
+                          <option value="monthly">Monthly</option>
+                          <option value="annual">Annual</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700">Validity Days</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={newUserDurationDays}
+                          onChange={(e) => setNewUserDurationDays(e.target.value)}
+                          className="mt-1 w-full rounded-md border border-slate-200 px-2.5 py-1.5 font-mono text-xs"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewUser(false)}
-                  className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-md bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-                >
-                  Create User Account
-                </button>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                {!newUserTenantId ? (
+                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={newUserGenInvoice}
+                      onChange={(e) => setNewUserGenInvoice(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Record paid invoice automatically for paid plan</span>
+                  </label>
+                ) : (
+                  <span />
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewUser(false)}
+                    className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-md bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                  >
+                    Create User &amp; Provision Plan
+                  </button>
+                </div>
               </div>
             </form>
           )}
@@ -743,7 +899,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
             <form onSubmit={handleSaveEditedUser} className="rounded-lg border border-blue-200 bg-blue-50/40 p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="text-sm font-semibold text-slate-900">
-                  Edit User: {editingUser.email}
+                  Complete User, Type &amp; Subscription Plan Editor — {editingUser.email}
                 </div>
                 <button
                   type="button"
@@ -753,7 +909,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                   Close
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700">Full Name</label>
                   <input
@@ -774,31 +930,20 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Reset Password (Optional)</label>
-                  <input
-                    type="password"
-                    minLength={6}
-                    placeholder="Leave blank to keep unchanged"
-                    value={editingUser.newPassword ?? ''}
-                    onChange={(e) => setEditingUser({ ...editingUser, newPassword: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">Role</label>
+                  <label className="block text-xs font-medium text-slate-700">User Type / Role</label>
                   <select
                     value={editingUser.role}
                     onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value as AccountRole })}
                     className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
                   >
                     <option value="subscriber">Subscriber</option>
-                    <option value="admin">Admin</option>
                     <option value="instructor">Instructor</option>
                     <option value="student">Student</option>
+                    <option value="admin">Admin</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Account Status</label>
+                  <label className="block text-xs font-medium text-slate-700">Account Access Status</label>
                   <select
                     value={editingUser.status ?? 'active'}
                     onChange={(e) =>
@@ -811,10 +956,35 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                   </select>
                 </div>
                 <div>
+                  <label className="block text-xs font-medium text-slate-700">Reset Password (Optional)</label>
+                  <input
+                    type="password"
+                    minLength={6}
+                    placeholder="Leave blank to keep current"
+                    value={editingUser.newPassword ?? ''}
+                    onChange={(e) => setEditingUser({ ...editingUser, newPassword: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
                   <label className="block text-xs font-medium text-slate-700">Assigned Organization</label>
                   <select
                     value={editingUser.tenantId}
-                    onChange={(e) => setEditingUser({ ...editingUser, tenantId: e.target.value })}
+                    onChange={(e) => {
+                      const t = adminState.tenants.find((x) => x.id === e.target.value);
+                      setEditingUser({
+                        ...editingUser,
+                        tenantId: e.target.value,
+                        organizationName: t?.organizationName,
+                        planId: t?.planId,
+                        billingCycle: t?.billingCycle,
+                        subscriptionStatus: t?.status,
+                        maxPapersQuota: t?.maxPapersQuota,
+                        monthlyWordQuota: t?.monthlyWordQuota,
+                        extraCreditPapers: t?.extraCreditPapers,
+                        extraCreditWords: t?.extraCreditWords,
+                      });
+                    }}
                     className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
                   >
                     {adminState.tenants.map((t) => (
@@ -824,8 +994,129 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Workspace Name</label>
+                  <input
+                    value={editingUser.organizationName ?? ''}
+                    onChange={(e) => setEditingUser({ ...editingUser, organizationName: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Subscription Plan</label>
+                  <select
+                    value={editingUser.planId ?? ''}
+                    onChange={(e) => {
+                      const p = adminState.plans.find((x) => x.id === e.target.value);
+                      setEditingUser({
+                        ...editingUser,
+                        planId: e.target.value,
+                        maxPapersQuota: p ? p.maxPapersQuota : editingUser.maxPapersQuota,
+                        monthlyWordQuota: p ? p.monthlyWordQuota : editingUser.monthlyWordQuota,
+                      });
+                    }}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                  >
+                    {adminState.plans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({sym}{p.monthlyPrice}/mo)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Billing Cycle</label>
+                  <select
+                    value={editingUser.billingCycle ?? 'monthly'}
+                    onChange={(e) => setEditingUser({ ...editingUser, billingCycle: e.target.value as BillingCycle })}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                  >
+                    <option value="trial">Trial</option>
+                    <option value="monthly">Monthly</option>
+                    <option value="annual">Annual</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Subscription Status</label>
+                  <select
+                    value={editingUser.subscriptionStatus ?? 'active'}
+                    onChange={(e) =>
+                      setEditingUser({ ...editingUser, subscriptionStatus: e.target.value as SubscriptionStatus })
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                  >
+                    <option value="active">Active</option>
+                    <option value="trial">Trial</option>
+                    <option value="past_due">Past Due</option>
+                    <option value="expired">Expired</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Papers Quota</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={editingUser.maxPapersQuota ?? 100}
+                    onChange={(e) => setEditingUser({ ...editingUser, maxPapersQuota: Number(e.target.value) })}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Word Quota</label>
+                  <input
+                    type="number"
+                    min="1000"
+                    value={editingUser.monthlyWordQuota ?? 100000}
+                    onChange={(e) => setEditingUser({ ...editingUser, monthlyWordQuota: Number(e.target.value) })}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Extra Credit Papers</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingUser.extraCreditPapers ?? 0}
+                    onChange={(e) => setEditingUser({ ...editingUser, extraCreditPapers: Number(e.target.value) })}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Extra Credit Words</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingUser.extraCreditWords ?? 0}
+                    onChange={(e) => setEditingUser({ ...editingUser, extraCreditWords: Number(e.target.value) })}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Extend Validity (+Days)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="e.g. 30"
+                    value={editingUser.extendDays ?? ''}
+                    onChange={(e) => setEditingUser({ ...editingUser, extendDays: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div className="flex items-end pb-1">
+                  <label className="flex items-center gap-2 text-xs text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={editingUser.resetUsage ?? false}
+                      onChange={(e) => setEditingUser({ ...editingUser, resetUsage: e.target.checked })}
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Reset used papers &amp; words to 0</span>
+                  </label>
+                </div>
               </div>
-              <div className="flex justify-end gap-2">
+              <div className="flex justify-end gap-2 border-t border-blue-200/70 pt-3">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
@@ -837,7 +1128,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                   type="submit"
                   className="rounded-md bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
                 >
-                  Save User Changes
+                  Save User, Type &amp; Plan Changes
                 </button>
               </div>
             </form>
@@ -848,29 +1139,39 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <th className="px-4 py-3">User &amp; Email</th>
-                  <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3">User Type</th>
                   <th className="px-4 py-3">Organization &amp; Plan</th>
+                  <th className="px-4 py-3">Quotas &amp; Expiry</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Last Login / Created</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(adminState.users ?? [])
                   .filter((u) => {
+                    if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
                     const q = userSearch.trim().toLowerCase();
                     if (!q) return true;
+                    const org = adminState.tenants.find((t) => t.id === u.tenantId);
+                    const orgPlan = org ? adminState.plans.find((p) => p.id === org.planId) : undefined;
                     return (
                       u.fullName.toLowerCase().includes(q) ||
                       u.email.toLowerCase().includes(q) ||
-                      u.role.toLowerCase().includes(q)
+                      u.role.toLowerCase().includes(q) ||
+                      (org?.organizationName ?? '').toLowerCase().includes(q) ||
+                      (orgPlan?.name ?? '').toLowerCase().includes(q)
                     );
                   })
                   .map((u) => {
                     const org = adminState.tenants.find((t) => t.id === u.tenantId);
-                    const orgPlan = org ? adminState.plans.find((p) => p.id === org.planId) : undefined;
                     const isSelf = u.id === currentUserId;
                     const isSuspended = u.status === 'suspended';
+                    const daysLeft = org
+                      ? Math.max(0, Math.ceil((new Date(org.currentPeriodEnd).getTime() - Date.now()) / 86400000))
+                      : 0;
+                    const paperCap = org ? (org.maxPapersQuota ?? 0) + (org.extraCreditPapers ?? 0) : 0;
+                    const wordCap = org ? org.monthlyWordQuota + org.extraCreditWords : 0;
+
                     return (
                       <tr key={u.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3">
@@ -878,22 +1179,50 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                             {u.fullName} {isSelf && <span className="font-normal text-blue-600">(You)</span>}
                           </div>
                           <div className="font-mono text-[11px] text-slate-500">{u.email}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-400">
+                            Last login: {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString() : 'Never'}
+                          </div>
                         </td>
                         <td className="px-4 py-3 font-medium capitalize text-slate-800">{u.role}</td>
-                        <td className="px-4 py-3">
-                          <div className="text-slate-900">{org?.organizationName ?? 'Unassigned'}</div>
-                          {orgPlan && (
-                            <div className="text-[11px] text-slate-500">{orgPlan.name}</div>
+                        <td className="px-4 py-3 space-y-1">
+                          <div className="font-medium text-slate-900">{org?.organizationName ?? 'Unassigned'}</div>
+                          {org && (
+                            <select
+                              aria-label={`Plan for ${u.email}`}
+                              value={org.planId}
+                              onChange={(e) => void handleQuickUserPlanChange(u, e.target.value)}
+                              className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800"
+                            >
+                              {adminState.plans.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono tabular-nums text-[11px] text-slate-600">
+                          {org ? (
+                            <>
+                              <div>
+                                <span className={daysLeft <= 3 ? 'font-semibold text-red-700' : 'text-slate-800'}>
+                                  {daysLeft}d left
+                                </span>{' '}
+                                · {org.billingCycle} · <span className="capitalize">{org.status}</span>
+                              </div>
+                              <div>
+                                {org.papersUsedThisCycle ?? 0}/{paperCap} papers · {org.wordsUsedThisCycle.toLocaleString()}/
+                                {wordCap.toLocaleString()} w
+                              </div>
+                            </>
+                          ) : (
+                            '-'
                           )}
                         </td>
                         <td className="px-4 py-3">
                           <span className={`font-medium ${isSuspended ? 'text-red-700' : 'text-emerald-700'}`}>
                             {isSuspended ? 'Suspended' : 'Active'}
                           </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono tabular-nums text-[11px] text-slate-600">
-                          <div>{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString() : 'Never'}</div>
-                          <div className="text-slate-400">Joined {new Date(u.createdAt).toLocaleDateString()}</div>
                         </td>
                         <td className="px-4 py-3 text-right">
                           {confirmDeleteUserId === u.id ? (
@@ -918,7 +1247,20 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setEditingUser({ ...u, newPassword: '' });
+                                  setEditingUser({
+                                    ...u,
+                                    newPassword: '',
+                                    organizationName: org?.organizationName,
+                                    planId: org?.planId,
+                                    billingCycle: org?.billingCycle,
+                                    subscriptionStatus: org?.status,
+                                    maxPapersQuota: org?.maxPapersQuota,
+                                    monthlyWordQuota: org?.monthlyWordQuota,
+                                    extraCreditPapers: org?.extraCreditPapers,
+                                    extraCreditWords: org?.extraCreditWords,
+                                    extendDays: '',
+                                    resetUsage: false,
+                                  });
                                   setShowNewUser(false);
                                 }}
                                 className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
@@ -1588,7 +1930,25 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                     onChange={(e) => setPlanGrammar(e.target.checked)}
                     className="h-4 w-4 rounded border-slate-300"
                   />
-                  <span>Grammar Check</span>
+                  <span>Grammar Checker</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={planPlagiarismRemover}
+                    onChange={(e) => setPlanPlagiarismRemover(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>Plagiarism Remover</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={planAiRemover}
+                    onChange={(e) => setPlanAiRemover(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>AI Plagiarism Remover</span>
                 </label>
                 <label className="flex items-center gap-2">
                   <input
@@ -1806,7 +2166,25 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                     onChange={(e) => setEditingPlan({ ...editingPlan, grammarCheckIncluded: e.target.checked })}
                     className="h-4 w-4 rounded border-slate-300"
                   />
-                  <span>Optional Grammar Check</span>
+                  <span>Grammar Checker</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={editingPlan.plagiarismRemoverIncluded ?? true}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, plagiarismRemoverIncluded: e.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>Plagiarism Remover</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={editingPlan.aiRemoverIncluded ?? true}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, aiRemoverIncluded: e.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>AI Plagiarism Remover</span>
                 </label>
                 <label className="flex items-center gap-2">
                   <input
@@ -1953,6 +2331,18 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                     <div className="flex justify-between">
                       <dt className="text-slate-500">Grammar Check</dt>
                       <dd className="font-medium text-slate-900">{plan.grammarCheckIncluded ? 'Included' : 'Add-on'}</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="text-slate-500">Plagiarism Remover</dt>
+                      <dd className="font-medium text-slate-900">
+                        {plan.plagiarismRemoverIncluded !== false ? 'Included' : 'No'}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="text-slate-500">AI Remover</dt>
+                      <dd className="font-medium text-slate-900">
+                        {plan.aiRemoverIncluded !== false ? 'Included' : 'No'}
+                      </dd>
                     </div>
                     <div className="flex justify-between">
                       <dt className="text-slate-500">White-Label PDF</dt>

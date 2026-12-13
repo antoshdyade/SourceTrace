@@ -15,11 +15,13 @@ import { AuthPages } from './components/AuthPages';
 import { AccountSubscriptionPage } from './components/AccountSubscriptionPage';
 import { SplitReportViewer } from './components/SplitReportViewer';
 import { SubmissionConsole } from './components/SubmissionConsole';
+import { PlagiarismRemoverStudio, type StudioPrefill } from './components/PlagiarismRemoverStudio';
 import { RepositoryManager } from './components/RepositoryManager';
 import { AccountingAdminModule } from './components/AccountingAdminModule';
 import { ComplianceAndCode } from './components/ComplianceAndCode';
+import { SiteFooter } from './components/SiteFooter';
 
-type WorkspaceView = 'viewer' | 'submit' | 'repository' | 'account' | 'admin' | 'compliance';
+type WorkspaceView = 'viewer' | 'submit' | 'studio' | 'repository' | 'account' | 'admin' | 'compliance';
 
 export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -37,6 +39,8 @@ export default function App() {
   const [role, setRole] = useState<UserRole>('instructor');
   const [adminState, setAdminState] = useState<SaasAdminState | null>(null);
   const [selectedTenantId, setSelectedTenantId] = useState<string>('ten-northbridge');
+  const [studioPrefill, setStudioPrefill] = useState<StudioPrefill | null>(null);
+  const [scannerPrefill, setScannerPrefill] = useState<{ title: string; text: string } | null>(null);
   const [filters, setFilters] = useState<ExclusionFilters>({
     excludeQuotes: false,
     excludeBibliography: false,
@@ -239,7 +243,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       {/* Three-Zone Top Bar */}
       <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-6 border-b border-slate-200 bg-white px-6 py-2.5">
         <a
@@ -271,6 +275,15 @@ export default function App() {
             }`}
           >
             Submit Check
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('studio')}
+            className={`whitespace-nowrap shrink-0 transition-colors ${
+              view === 'studio' ? 'text-slate-900 underline decoration-2 underline-offset-8' : 'hover:text-slate-900'
+            }`}
+          >
+            Remover &amp; Grammar
           </button>
           <button
             type="button"
@@ -327,7 +340,7 @@ export default function App() {
         </div>
       </header>
 
-      <main>
+      <main className="flex-1">
         {view === 'viewer' && (
           reports.length > 0 ? (
             <SplitReportViewer
@@ -338,6 +351,19 @@ export default function App() {
               onChangeFilters={setFilters}
               onExportPdf={(rep, metrics) => handleExportPdf(rep, metrics)}
               onReportUpdated={handleReportUpdated}
+              onOpenInRemover={(rep) => {
+                setStudioPrefill({
+                  reportId: rep.id,
+                  title: rep.title,
+                  text: rep.extractedText,
+                  mode: 'hybrid_full_clean',
+                  flaggedExcerpts: [
+                    ...rep.matches.map((m) => m.submittedExcerpt),
+                    ...rep.aiWriting.markers.map((m) => m.text),
+                  ].slice(0, 12),
+                });
+                setView('studio');
+              }}
             />
           ) : (
             <div className="mx-auto max-w-2xl px-6 py-16 text-center space-y-4">
@@ -365,9 +391,25 @@ export default function App() {
             selectedTenantId={selectedTenantId}
             activeTenant={activeTenant}
             activePlan={activePlan}
+            prefillDraft={scannerPrefill}
+            onConsumePrefillDraft={() => setScannerPrefill(null)}
             onSelectTenant={setSelectedTenantId}
             onChangeRole={setRole}
             onReportCreated={handleReportCreated}
+          />
+        )}
+
+        {view === 'studio' && (
+          <PlagiarismRemoverStudio
+            reports={reports}
+            activePlan={activePlan}
+            brandName={adminState?.settings.brandName || brandName}
+            prefill={studioPrefill}
+            onConsumePrefill={() => setStudioPrefill(null)}
+            onSendToScanner={(payload) => {
+              setScannerPrefill(payload);
+              setView('submit');
+            }}
           />
         )}
 
@@ -426,6 +468,7 @@ export default function App() {
 
         {view === 'compliance' && isAdmin && <ComplianceAndCode />}
       </main>
+      <SiteFooter brandName={adminState?.settings.brandName || brandName} />
     </div>
   );
 }

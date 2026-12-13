@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { ExclusionFilters, SimilarityReport } from '../types/report';
 import { Invoice, PlatformAccountingSettings, TenantSubscription } from '../types/billing';
 import { CalculatedReportMetrics } from './similarityEngine';
+import { BRAND_NAME, getCopyrightNotice } from './branding';
 
 const RGB_HIGHLIGHTS: Array<[number, number, number]> = [
   [254, 226, 226], // rose
@@ -341,21 +342,24 @@ export function downloadDetailedReportPdf(
     y += 8;
   }
 
-  // Stamp page numbers & digital receipt on all pages
+  // Stamp page numbers, digital receipt & standard copyright footer on all pages
   const totalPages = doc.getNumberOfPages();
+  const copyrightText = sanitizePdfText(getCopyrightNotice(brandName));
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     doc.setDrawColor(226, 232, 240);
-    doc.line(margin, pageHeight - 36, pageWidth - margin, pageHeight - 36);
+    doc.line(margin, pageHeight - 44, pageWidth - margin, pageHeight - 44);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
+    doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(
       sanitizePdfText(`${brandName} · Digital Receipt ${report.digitalReceiptId}`),
       margin,
-      pageHeight - 22,
+      pageHeight - 31,
     );
-    doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 22, { align: 'right' });
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 31, { align: 'right' });
+    doc.setFontSize(7);
+    doc.text(copyrightText, margin, pageHeight - 18);
   }
 
   const safeSlug = report.digitalReceiptId.slice(0, 8);
@@ -445,9 +449,165 @@ export function downloadInvoicePdf(
     doc.text(sanitizePdfText(`Notes: ${invoice.notes}`), margin, finalY);
   }
 
-  doc.setFontSize(8.5);
+  const pageHeight = doc.internal.pageSize.getHeight();
+  doc.setDrawColor(226, 232, 240);
+  doc.line(margin, pageHeight - 44, pageWidth - margin, pageHeight - 44);
+  doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text(sanitizePdfText(settings.companyAddress), margin, 790);
+  doc.text(sanitizePdfText(settings.companyAddress), margin, pageHeight - 30);
+  doc.setFontSize(7.5);
+  doc.text(sanitizePdfText(getCopyrightNotice(settings.brandName || BRAND_NAME)), margin, pageHeight - 17);
 
   doc.save(`${invoice.invoiceNumber}.pdf`);
+}
+
+export interface CleanRewritePdfPayload {
+  title: string;
+  modeLabel: string;
+  languageVariant: string;
+  originalText: string;
+  cleanedText: string;
+  beforeSimilarityPct: number;
+  afterSimilarityPct: number;
+  rewriteNoveltyPct: number;
+  grammarScore: number;
+  readabilityGrade: string;
+  summaryNotes: string;
+  changes: Array<{ type: string; original: string; revised: string; reason: string }>;
+}
+
+export function downloadCleanedDocumentPdf(
+  payload: CleanRewritePdfPayload,
+  brandName = BRAND_NAME,
+): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 42;
+  const contentWidth = pageWidth - margin * 2;
+  let y = margin;
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed > pageHeight - 58) {
+      doc.addPage();
+      y = margin;
+    }
+  };
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, pageWidth, 68, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text(sanitizePdfText(brandName), margin, 28);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(203, 213, 225);
+  doc.text(sanitizePdfText(`${payload.modeLabel} & Grammar Integrity Report`), margin, 45);
+  doc.text(`Generated: ${new Date().toLocaleString()}`, pageWidth - margin, 36, { align: 'right' });
+
+  y = 90;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  const titleLines = doc.splitTextToSize(sanitizePdfText(payload.title || 'Cleaned Manuscript'), contentWidth);
+  doc.text(titleLines, margin, y);
+  y += titleLines.length * 16 + 10;
+
+  const boxGap = 10;
+  const boxWidth = (contentWidth - boxGap * 3) / 4;
+  const boxHeight = 52;
+  const cards = [
+    { label: 'BEFORE SIMILARITY', value: `${payload.beforeSimilarityPct}%`, color: [220, 38, 38] },
+    { label: 'AFTER SIMILARITY', value: `${payload.afterSimilarityPct}%`, color: [22, 163, 74] },
+    { label: 'REWRITE NOVELTY', value: `${payload.rewriteNoveltyPct}%`, color: [15, 23, 42] },
+    { label: 'GRAMMAR SCORE', value: `${payload.grammarScore}/100`, color: [37, 99, 235] },
+  ];
+  cards.forEach((c, i) => {
+    const x = margin + i * (boxWidth + boxGap);
+    doc.setDrawColor(226, 232, 240);
+    doc.setFillColor(248, 250, 252);
+    doc.roundedRect(x, y, boxWidth, boxHeight, 4, 4, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text(c.label, x + 8, y + 14);
+    doc.setFontSize(14);
+    doc.setTextColor(c.color[0], c.color[1], c.color[2]);
+    doc.text(c.value, x + 8, y + 36);
+  });
+  y += boxHeight + 18;
+
+  if (payload.summaryNotes) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(51, 65, 85);
+    const notes = doc.splitTextToSize(
+      sanitizePdfText(`Summary (${payload.languageVariant}, ${payload.readabilityGrade}): ${payload.summaryNotes}`),
+      contentWidth,
+    );
+    doc.text(notes, margin, y);
+    y += notes.length * 12 + 12;
+  }
+
+  if (payload.changes.length > 0) {
+    ensureSpace(80);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`1. Revision & Correction Log (${payload.changes.length})`, margin, y);
+    y += 10;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      head: [['Type', 'Original Span', 'Revised Span', 'Rationale']],
+      body: payload.changes.map((ch) => [
+        sanitizePdfText(ch.type),
+        sanitizePdfText(ch.original),
+        sanitizePdfText(ch.revised),
+        sanitizePdfText(ch.reason),
+      ]),
+      styles: { fontSize: 8, cellPadding: 5, textColor: [30, 41, 59], valign: 'top' },
+      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
+    });
+    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 18;
+  }
+
+  ensureSpace(60);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text('2. Cleaned & Verified Manuscript Text', margin, y);
+  y += 16;
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(10);
+  doc.setTextColor(30, 41, 59);
+  for (const para of payload.cleanedText.split('\n\n')) {
+    const lines = doc.splitTextToSize(sanitizePdfText(para), contentWidth);
+    for (const line of lines) {
+      ensureSpace(16);
+      doc.text(line, margin, y);
+      y += 13.5;
+    }
+    y += 6;
+  }
+
+  const totalPages = doc.getNumberOfPages();
+  const copyrightText = sanitizePdfText(getCopyrightNotice(brandName));
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, pageHeight - 44, pageWidth - margin, pageHeight - 44);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(sanitizePdfText(`${brandName} · ${payload.modeLabel}`), margin, pageHeight - 31);
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 31, { align: 'right' });
+    doc.setFontSize(7);
+    doc.text(copyrightText, margin, pageHeight - 18);
+  }
+
+  doc.save(`sourcetrace-cleaned-${Date.now()}.pdf`);
 }

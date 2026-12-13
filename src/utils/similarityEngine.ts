@@ -1,4 +1,5 @@
 import { ExclusionFilters, MatchedSource, SimilarityReport, SourceType } from '../types/report';
+import { BRAND_NAME, getCopyrightNotice } from './branding';
 
 export interface SourcePaletteItem {
   bg: string;
@@ -196,7 +197,7 @@ export function downloadStandaloneReportHtml(
 </head>
 <body>
   <div class="header">
-    <h1 style="margin:0 0 6px 0;font-size:22px;">VeriCite Integrity — Originality &amp; AI Report</h1>
+    <h1 style="margin:0 0 6px 0;font-size:22px;">${escapeHtml(BRAND_NAME)} — Plagiarism, AI &amp; Grammar Intelligence Report</h1>
     <div style="font-size:13px;color:#475569;">
       <strong>Document:</strong> ${escapeHtml(report.title)} ·
       <strong>Author:</strong> ${escapeHtml(report.author)} ·
@@ -219,6 +220,9 @@ export function downloadStandaloneReportHtml(
     <thead><tr><th>Source</th><th>Category</th><th style="text-align:right;">Similarity</th></tr></thead>
     <tbody>${sourcesHtml || '<tr><td colspan="3" style="padding:8px;">No matched sources under active filters.</td></tr>'}</tbody>
   </table>
+  <footer style="margin-top:36px;padding-top:14px;border-top:1px solid #cbd5e1;font-size:12px;color:#64748b;">
+    ${escapeHtml(getCopyrightNotice(BRAND_NAME))}
+  </footer>
 </body>
 </html>`;
 

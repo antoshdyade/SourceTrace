@@ -492,6 +492,37 @@ app.post('/api/auth/subscribe', requireAuth, (req, res) => {
   return res.json({ tenant, plan: updatedPlan });
 });
 
+// Self-service user profile & password update
+app.post('/api/auth/profile', requireAuth, (req, res) => {
+  const db = loadDb();
+  const authReq = req as Request & { authUser: StoredUserRecord };
+  const user = db.users.find((u) => u.id === authReq.authUser.id);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+
+  const { fullName, organizationName, currentPassword, newPassword } = req.body ?? {};
+  if (typeof fullName === 'string' && fullName.trim()) {
+    user.fullName = fullName.trim();
+  }
+  const tenant = db.tenants.find((t) => t.id === user.tenantId);
+  if (tenant && typeof organizationName === 'string' && organizationName.trim()) {
+    tenant.organizationName = organizationName.trim();
+  }
+
+  if (typeof newPassword === 'string' && newPassword.length > 0) {
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+    if (typeof currentPassword !== 'string' || !verifyPassword(currentPassword, user.passwordHash)) {
+      return res.status(400).json({ error: 'Current password is incorrect.' });
+    }
+    user.passwordHash = hashPassword(newPassword);
+  }
+
+  appendAuditLog(db, user.email, 'PROFILE_UPDATED', user.email, 'Updated account profile / password.');
+  saveDb(db);
+  return res.json({ user: sanitizeUser(user), tenant });
+});
+
 // Import & parse .docx, .pdf, .rtf, .txt, .md files (supports both multipart/form-data AND JSON base64)
 async function extractUploadedDocumentBuffer(
   filename: string,
@@ -1137,6 +1168,249 @@ app.post('/api/grammar-check', requireAuth, async (req, res) => {
   }
 });
 
+// Plagiarism Remover, AI-Plagiarism Remover (Humanizer), Hybrid Cleaner & Dedicated Grammar Checker
+app.post('/api/rewrite-and-check', requireAuth, async (req, res) => {
+  try {
+    const authReq = req as Request & { authUser: StoredUserRecord; authTenant?: TenantSubscription };
+    const {
+      text,
+      mode = 'hybrid_full_clean',
+      languageVariant = 'en-US',
+      strength = 'balanced',
+      preserveCitations = true,
+      sourceReportId,
+      flaggedExcerpts = [],
+      title = 'Manuscript Clean Draft',
+    } = req.body ?? {};
+
+    if (typeof text !== 'string' || text.trim().length < 25) {
+      return res.status(400).json({ error: 'Please provide at least 25 characters of text to process.' });
+    }
+
+    const validMode = ['plagiarism_remover', 'ai_plagiarism_remover', 'hybrid_full_clean', 'grammar_checker'].includes(
+      String(mode),
+    )
+      ? String(mode)
+      : 'hybrid_full_clean';
+
+    const db = loadDb();
+    const tenant = db.tenants.find((t) => t.id === authReq.authUser.tenantId);
+    const plan = tenant ? db.plans.find((p) => p.id === tenant.planId) : undefined;
+
+    if (tenant && authReq.authUser.role !== 'admin') {
+      if (['suspended', 'cancelled', 'expired'].includes(tenant.status)) {
+        return res.status(403).json({
+          error: `Subscription for "${tenant.organizationName}" is ${tenant.status}. Please renew or upgrade.`,
+        });
+      }
+      if (validMode === 'plagiarism_remover' && plan && plan.plagiarismRemoverIncluded === false) {
+        return res.status(403).json({ error: 'Your current plan does not include the Plagiarism Remover.' });
+      }
+      if (validMode === 'ai_plagiarism_remover' && plan && plan.aiRemoverIncluded === false) {
+        return res.status(403).json({ error: 'Your current plan does not include the AI Plagiarism Remover.' });
+      }
+      if (validMode === 'hybrid_full_clean' && plan && (plan.plagiarismRemoverIncluded === false || plan.aiRemoverIncluded === false)) {
+        return res.status(403).json({ error: 'Your current plan does not include full hybrid plagiarism & AI cleaning.' });
+      }
+      if (validMode === 'grammar_checker' && plan && !plan.grammarCheckIncluded) {
+        return res.status(403).json({ error: 'Your current plan does not include the Grammar Checker.' });
+      }
+    }
+
+    const normalizedInput = normalizeDocumentText(text).slice(0, 45000);
+    const wordCount = normalizedInput.split(/\s+/).filter(Boolean).length;
+    if (tenant && authReq.authUser.role !== 'admin' && wordCount > tenant.maxWordsPerDocument) {
+      return res.status(413).json({
+        error: `Input (${wordCount.toLocaleString()} words) exceeds single-document limit (${tenant.maxWordsPerDocument.toLocaleString()} words).`,
+      });
+    }
+
+    const strengthInstruction =
+      strength === 'light'
+        ? 'Keep original sentence boundaries and voice while replacing overlapping phrasing or fixing errors.'
+        : strength === 'deep'
+          ? 'Perform deep clause restructuring, active/passive voice variation, and thorough lexical reformulation while preserving core factual claims.'
+          : 'Restructure sentences naturally with balanced academic clarity while preserving factual meaning and citations.';
+
+    const modeDirective: Record<string, string> = {
+      plagiarism_remover:
+        'Rewrite the manuscript to eliminate verbatim overlap, n-gram copying, and close paraphrasing against source materials. ' +
+        'Restructure clauses, synthesize ideas in fresh wording, and preserve factual accuracy.',
+      ai_plagiarism_remover:
+        'Humanize and de-AI the text so it reads like authentic human academic or professional prose. ' +
+        'Remove robotic transition phrases ("Furthermore, it is worth noting", "In conclusion", "It is imperative to"), vary sentence length and rhythm (increase natural burstiness), and replace predictable LLM phrasing with natural, varied human expression.',
+      hybrid_full_clean:
+        'Perform a complete 3-stage refinement: (1) eliminate copied phrasing and n-gram plagiarism overlap, (2) humanize uniform AI-generated cadence and templated phrasing into natural human prose, and (3) fix all grammar, spelling, punctuation, and academic style errors.',
+      grammar_checker:
+        'Proofread and correct grammar, spelling, punctuation, subject-verb agreement, articles, prepositions, and sentence clarity according to the requested language standard. Keep the author’s original vocabulary and meaning intact while fixing language errors.',
+    };
+
+    const excerptsBlock =
+      Array.isArray(flaggedExcerpts) && flaggedExcerpts.length > 0
+        ? `\n\n=== FLAGGED PASSAGES TO PRIORITIZE ===\n${flaggedExcerpts
+            .slice(0, 12)
+            .map((e, i) => `${i + 1}. "${String(e).slice(0, 350)}"`)
+            .join('\n')}`
+        : '';
+
+    const ai = getGeminiClient();
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents:
+        `Mode: ${validMode}\nLanguage Standard: ${languageVariant}\nRewrite Intensity: ${strength}\n` +
+        `Preserve Citations & Numbers: ${preserveCitations ? 'Yes (keep parenthetical citations, references section, quotes, and statistics accurate)' : 'No'}` +
+        excerptsBlock +
+        `\n\n=== ORIGINAL_TEXT ===\n${normalizedInput}`,
+      config: {
+        systemInstruction:
+          `You are SourceTrace's academic editing, anti-plagiarism rewriting, AI-humanization, and grammar engine. ` +
+          `${modeDirective[validMode]} ${strengthInstruction} ` +
+          `Return the complete processed document in cleaned_text (never summarize or truncate the manuscript), a realistic grammar quality score (0-100), readability level, concise summary notes, and up to 18 itemized changes showing exact before -> after spans and reasons.`,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          required: ['cleaned_text', 'grammar_score', 'readability_grade', 'summary_notes', 'changes'],
+          properties: {
+            cleaned_text: { type: Type.STRING },
+            grammar_score: { type: Type.NUMBER },
+            readability_grade: { type: Type.STRING },
+            summary_notes: { type: Type.STRING },
+            changes: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                required: ['type', 'original', 'revised', 'reason'],
+                properties: {
+                  type: { type: Type.STRING },
+                  original: { type: Type.STRING },
+                  revised: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+      cleaned_text?: string;
+      grammar_score?: number;
+      readability_grade?: string;
+      summary_notes?: string;
+      changes?: Array<{ type?: string; original?: string; revised?: string; reason?: string }>;
+    };
+
+    const cleanedText = normalizeDocumentText(String(parsed.cleaned_text ?? ''));
+    if (!cleanedText || cleanedText.length < 15) {
+      return res.status(502).json({ error: 'Writing engine returned an empty response. Please try again.' });
+    }
+
+    // Deterministic corpus similarity verification: before vs. after against REFERENCE_CORPUS + indexed repository reports
+    const repoCorpus: RepositoryDoc[] = [
+      ...REFERENCE_CORPUS,
+      ...db.reports
+        .filter((r) => r.indexInRepository && r.id !== sourceReportId)
+        .map((r) => ({
+          id: r.id,
+          title: r.title,
+          author: r.author,
+          sourceType: 'internal_repository' as const,
+          domain: 'internal-repository',
+          text: r.extractedText,
+        })),
+    ];
+
+    const computeCorpusSimilarityPct = (sample: string, matches: ReturnType<typeof runMultiAlgorithmLocalMatch>) => {
+      const words = sample.trim().split(/\s+/).filter(Boolean).length;
+      if (words === 0 || matches.length === 0) return 0;
+      const intervals = matches
+        .map((m) => [m.startCharOffset, m.endCharOffset] as [number, number])
+        .sort((a, b) => a[0] - b[0]);
+      const merged: Array<[number, number]> = [];
+      for (const iv of intervals) {
+        if (merged.length === 0 || iv[0] > merged[merged.length - 1][1]) {
+          merged.push([...iv]);
+        } else {
+          merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1]);
+        }
+      }
+      const matchedChars = merged.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
+      return Math.min(100, Math.round((matchedChars / Math.max(1, sample.length)) * 100));
+    };
+
+    const beforeMatches = runMultiAlgorithmLocalMatch(normalizedInput, repoCorpus);
+    const afterMatches = runMultiAlgorithmLocalMatch(cleanedText, repoCorpus);
+    const beforeSimilarityPct = computeCorpusSimilarityPct(normalizedInput, beforeMatches);
+    const afterSimilarityPct = computeCorpusSimilarityPct(cleanedText, afterMatches);
+
+    // Measure lexical rewrite novelty comparing cleanedText vs original input itself
+    const selfOverlapMatches = runMultiAlgorithmLocalMatch(cleanedText, [
+      {
+        id: 'orig-input',
+        title: 'Original Draft',
+        author: authReq.authUser.fullName,
+        sourceType: 'internal_repository',
+        domain: 'draft',
+        text: normalizedInput,
+      },
+    ]);
+    const retainedPhrasingPct = computeCorpusSimilarityPct(cleanedText, selfOverlapMatches);
+    const rewriteNoveltyPct =
+      validMode === 'grammar_checker'
+        ? Math.max(0, 100 - retainedPhrasingPct)
+        : Math.max(10, Math.min(99, 100 - retainedPhrasingPct));
+
+    const changes = (parsed.changes ?? []).slice(0, 20).map((c, idx) => ({
+      id: `chg-${Date.now()}-${idx}`,
+      type: String(c.type ?? validMode),
+      original: String(c.original ?? ''),
+      revised: String(c.revised ?? ''),
+      reason: String(c.reason ?? ''),
+    }));
+
+    if (tenant) {
+      db.apiCostLedger.unshift({
+        id: `cost-${Date.now()}`,
+        date: new Date().toISOString(),
+        tenantId: tenant.id,
+        organizationName: tenant.organizationName,
+        documentTitle: `${title} (${validMode})`,
+        wordsAnalyzed: wordCount,
+        estimatedApiCost: Math.round((wordCount / 1000) * 0.015 * 100) / 100 || 0.01,
+        grammarCheckUsed: validMode === 'grammar_checker' || validMode === 'hybrid_full_clean',
+      });
+    }
+    appendAuditLog(
+      db,
+      authReq.authUser.email,
+      `TOOL_${validMode.toUpperCase()}`,
+      String(title).slice(0, 60),
+      `Processed ${wordCount} words via ${validMode} (corpus similarity ${beforeSimilarityPct}% -> ${afterSimilarityPct}%).`,
+    );
+    saveDb(db);
+
+    return res.json({
+      mode: validMode,
+      languageVariant,
+      originalWordCount: wordCount,
+      cleanedWordCount: cleanedText.split(/\s+/).filter(Boolean).length,
+      cleanedText,
+      beforeSimilarityPct,
+      afterSimilarityPct,
+      rewriteNoveltyPct,
+      grammarScore: Math.max(0, Math.min(100, Math.round(Number(parsed.grammar_score ?? 90)))),
+      readabilityGrade: String(parsed.readability_grade ?? 'Academic Standard'),
+      summaryNotes: String(parsed.summary_notes ?? ''),
+      changes,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unable to process text.';
+    return res.status(500).json({ error: message });
+  }
+});
+
 // Reports & Repository endpoints (tenant-scoped for subscribers, global for admin)
 app.get('/api/reports', requireAuth, (req, res) => {
   const authReq = req as Request & { authUser: StoredUserRecord };
@@ -1248,7 +1522,19 @@ app.get('/api/admin/users', requireAdmin, (_req, res) => {
 app.post('/api/admin/users', requireAdmin, (req, res) => {
   const db = loadDb();
   const authReq = req as Request & { authUser: StoredUserRecord };
-  const { fullName, email, password, role = 'subscriber', tenantId, status = 'active' } = req.body ?? {};
+  const {
+    fullName,
+    email,
+    password,
+    role = 'subscriber',
+    tenantId,
+    organizationName,
+    planId = 'plan-trial',
+    billingCycle,
+    durationDays,
+    status = 'active',
+    generateInvoice = false,
+  } = req.body ?? {};
   const cleanEmail = String(email ?? '').trim().toLowerCase();
   const cleanName = String(fullName ?? '').trim();
 
@@ -1264,35 +1550,75 @@ app.post('/api/admin/users', requireAdmin, (req, res) => {
 
   let resolvedTenantId = typeof tenantId === 'string' && db.tenants.some((t) => t.id === tenantId) ? tenantId : '';
   if (!resolvedTenantId) {
-    const fallbackPlan = db.plans.find((p) => p.id === 'plan-trial') ?? db.plans[0];
+    const selectedPlan = db.plans.find((p) => p.id === planId) ?? db.plans.find((p) => p.id === 'plan-trial') ?? db.plans[0];
+    const resolvedCycle: BillingCycle =
+      selectedPlan.monthlyPrice === 0 ? 'trial' : billingCycle === 'annual' ? 'annual' : 'monthly';
+    const resolvedDays = Math.max(
+      1,
+      Number(
+        durationDays ??
+          (resolvedCycle === 'annual' ? Math.max(365, selectedPlan.durationDays) : selectedPlan.durationDays),
+      ),
+    );
     const now = new Date();
     const newTenant: TenantSubscription = {
       id: `ten-${crypto.randomBytes(4).toString('hex')}`,
-      organizationName: `${cleanName}'s Workspace`,
+      organizationName: String(organizationName ?? '').trim() || `${cleanName}'s Workspace`,
       contactName: cleanName,
       contactEmail: cleanEmail,
       taxId: '',
-      planId: fallbackPlan.id,
-      billingCycle: fallbackPlan.monthlyPrice === 0 ? 'trial' : 'monthly',
-      status: fallbackPlan.monthlyPrice === 0 ? 'trial' : 'active',
-      durationDays: fallbackPlan.durationDays,
+      planId: selectedPlan.id,
+      billingCycle: resolvedCycle,
+      status: resolvedCycle === 'trial' ? 'trial' : 'active',
+      durationDays: resolvedDays,
       wordsUsedThisCycle: 0,
-      monthlyWordQuota: fallbackPlan.monthlyWordQuota,
+      monthlyWordQuota: selectedPlan.monthlyWordQuota,
       extraCreditWords: 0,
       papersUsedThisCycle: 0,
-      maxPapersQuota: fallbackPlan.maxPapersQuota,
+      maxPapersQuota: selectedPlan.maxPapersQuota,
       extraCreditPapers: 0,
-      maxWordsPerDocument: fallbackPlan.maxWordsPerDocument,
+      maxWordsPerDocument: selectedPlan.maxWordsPerDocument,
       currentPeriodStart: now.toISOString(),
-      currentPeriodEnd: new Date(now.getTime() + fallbackPlan.durationDays * 86400000).toISOString(),
-      autoRenew: true,
+      currentPeriodEnd: new Date(now.getTime() + resolvedDays * 86400000).toISOString(),
+      autoRenew: resolvedCycle !== 'trial',
       createdAt: now.toISOString(),
     };
     db.tenants.unshift(newTenant);
     resolvedTenantId = newTenant.id;
+
+    if (generateInvoice && selectedPlan.monthlyPrice > 0) {
+      const subtotal = resolvedCycle === 'annual' ? selectedPlan.annualPrice : selectedPlan.monthlyPrice;
+      const taxRatePct = db.settings.defaultTaxRatePct;
+      const taxAmount = Math.round(subtotal * (taxRatePct / 100) * 100) / 100;
+      const invNum = `${db.settings.invoicePrefix}-${now.getFullYear()}-${db.invoiceSequence++}`;
+      db.invoices.unshift({
+        id: `inv-${Date.now()}`,
+        invoiceNumber: invNum,
+        tenantId: newTenant.id,
+        organizationName: newTenant.organizationName,
+        planName: `${selectedPlan.name} (${resolvedCycle})`,
+        billingCycle: resolvedCycle,
+        issuedAt: now.toISOString(),
+        dueAt: new Date(now.getTime() + 7 * 86400000).toISOString(),
+        paidAt: now.toISOString(),
+        subtotal,
+        discountAmount: 0,
+        taxRatePct,
+        taxAmount,
+        total: Math.round((subtotal + taxAmount) * 100) / 100,
+        currency: db.settings.currencyCode,
+        status: 'paid',
+        paymentMethod: 'manual',
+        transactionRef: `ADM-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        notes: `Admin-provisioned user account (${resolvedDays}-day cycle).`,
+      });
+    }
   }
 
-  const userRole: AccountRole = role === 'admin' ? 'admin' : 'subscriber';
+  const userRole: AccountRole =
+    role === 'admin' || role === 'instructor' || role === 'student' || role === 'subscriber'
+      ? role
+      : 'subscriber';
   const userRecord: StoredUserRecord = {
     id: `usr-${crypto.randomBytes(4).toString('hex')}`,
     email: cleanEmail,
@@ -1322,7 +1648,25 @@ app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
   const user = db.users.find((u) => u.id === req.params.id);
   if (!user) return res.status(404).json({ error: 'User not found.' });
 
-  const { fullName, email, role, tenantId, status, newPassword } = req.body ?? {};
+  const {
+    fullName,
+    email,
+    role,
+    tenantId,
+    status,
+    newPassword,
+    organizationName,
+    planId,
+    billingCycle,
+    subscriptionStatus,
+    extendDays,
+    maxPapersQuota,
+    monthlyWordQuota,
+    extraCreditPapers,
+    extraCreditWords,
+    resetUsage,
+  } = req.body ?? {};
+
   if (typeof fullName === 'string' && fullName.trim()) {
     user.fullName = fullName.trim();
   }
@@ -1361,12 +1705,65 @@ app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
     user.passwordHash = hashPassword(newPassword);
   }
 
+  // Unified plan, organization & quota management on the user's workspace
+  const tenant = db.tenants.find((t) => t.id === user.tenantId);
+  if (tenant) {
+    if (typeof organizationName === 'string' && organizationName.trim()) {
+      tenant.organizationName = organizationName.trim();
+    }
+    if (typeof planId === 'string' && planId !== tenant.planId) {
+      const nextPlan = db.plans.find((p) => p.id === planId);
+      if (nextPlan) {
+        tenant.planId = nextPlan.id;
+        tenant.monthlyWordQuota = nextPlan.monthlyWordQuota;
+        tenant.maxPapersQuota = nextPlan.maxPapersQuota;
+        tenant.maxWordsPerDocument = nextPlan.maxWordsPerDocument;
+        tenant.durationDays = nextPlan.durationDays;
+      }
+    }
+    if (billingCycle === 'monthly' || billingCycle === 'annual' || billingCycle === 'trial') {
+      tenant.billingCycle = billingCycle;
+    }
+    if (
+      subscriptionStatus === 'active' ||
+      subscriptionStatus === 'trial' ||
+      subscriptionStatus === 'past_due' ||
+      subscriptionStatus === 'expired' ||
+      subscriptionStatus === 'suspended' ||
+      subscriptionStatus === 'cancelled'
+    ) {
+      tenant.status = subscriptionStatus;
+    }
+    if (typeof maxPapersQuota === 'number' && Number.isFinite(maxPapersQuota) && maxPapersQuota >= 1) {
+      tenant.maxPapersQuota = Math.round(maxPapersQuota);
+    }
+    if (typeof monthlyWordQuota === 'number' && Number.isFinite(monthlyWordQuota) && monthlyWordQuota >= 1000) {
+      tenant.monthlyWordQuota = Math.round(monthlyWordQuota);
+    }
+    if (typeof extraCreditPapers === 'number' && Number.isFinite(extraCreditPapers) && extraCreditPapers >= 0) {
+      tenant.extraCreditPapers = Math.round(extraCreditPapers);
+    }
+    if (typeof extraCreditWords === 'number' && Number.isFinite(extraCreditWords) && extraCreditWords >= 0) {
+      tenant.extraCreditWords = Math.round(extraCreditWords);
+    }
+    if (typeof extendDays === 'number' && Number.isFinite(extendDays) && extendDays > 0) {
+      const base = Math.max(Date.now(), new Date(tenant.currentPeriodEnd).getTime());
+      tenant.currentPeriodEnd = new Date(base + extendDays * 86400000).toISOString();
+      tenant.durationDays += Math.round(extendDays);
+      if (tenant.status === 'expired') tenant.status = 'active';
+    }
+    if (resetUsage === true) {
+      tenant.wordsUsedThisCycle = 0;
+      tenant.papersUsedThisCycle = 0;
+    }
+  }
+
   appendAuditLog(
     db,
     authReq.authUser.email,
     'USER_UPDATED',
     user.email,
-    `Updated user "${user.fullName}" (role: ${user.role}, status: ${user.status ?? 'active'}).`,
+    `Updated user "${user.fullName}" (type: ${user.role}, status: ${user.status ?? 'active'}, plan: ${tenant?.planId ?? 'none'}).`,
   );
   saveDb(db);
   res.json(sanitizeUser(user));
@@ -1403,6 +1800,8 @@ app.post('/api/admin/plans', requireAdmin, (req, res) => {
     maxFileSizeMb: Math.max(1, Number(body.maxFileSizeMb ?? 25)),
     aiDetectionIncluded: Boolean(body.aiDetectionIncluded ?? true),
     grammarCheckIncluded: Boolean(body.grammarCheckIncluded ?? true),
+    plagiarismRemoverIncluded: Boolean(body.plagiarismRemoverIncluded ?? true),
+    aiRemoverIncluded: Boolean(body.aiRemoverIncluded ?? true),
     webSearchIncluded: Boolean(body.webSearchIncluded ?? true),
     bulkUploadIncluded: Boolean(body.bulkUploadIncluded ?? true),
     pdfExportIncluded: Boolean(body.pdfExportIncluded ?? true),
@@ -1449,6 +1848,14 @@ app.put('/api/admin/plans/:id', requireAdmin, (req, res) => {
       body.aiDetectionIncluded !== undefined ? Boolean(body.aiDetectionIncluded) : existing.aiDetectionIncluded,
     grammarCheckIncluded:
       body.grammarCheckIncluded !== undefined ? Boolean(body.grammarCheckIncluded) : existing.grammarCheckIncluded,
+    plagiarismRemoverIncluded:
+      body.plagiarismRemoverIncluded !== undefined
+        ? Boolean(body.plagiarismRemoverIncluded)
+        : (existing.plagiarismRemoverIncluded ?? true),
+    aiRemoverIncluded:
+      body.aiRemoverIncluded !== undefined
+        ? Boolean(body.aiRemoverIncluded)
+        : (existing.aiRemoverIncluded ?? true),
     webSearchIncluded:
       body.webSearchIncluded !== undefined ? Boolean(body.webSearchIncluded) : existing.webSearchIncluded,
     bulkUploadIncluded:

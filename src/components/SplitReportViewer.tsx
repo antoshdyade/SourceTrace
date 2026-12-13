@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Sparkles,
   SpellCheck,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -36,6 +37,7 @@ interface SplitReportViewerProps {
   onChangeFilters: (next: ExclusionFilters) => void;
   onExportPdf: (report: SimilarityReport, metrics: CalculatedReportMetrics) => void;
   onReportUpdated: (updated: SimilarityReport) => void;
+  onOpenInRemover?: (report: SimilarityReport) => void;
 }
 
 type InspectorTab = 'matches' | 'filters' | 'ai' | 'grammar';
@@ -48,6 +50,7 @@ export const SplitReportViewer: React.FC<SplitReportViewerProps> = ({
   onChangeFilters,
   onExportPdf,
   onReportUpdated,
+  onOpenInRemover,
 }) => {
   const report = reports.find((r) => r.id === activeReportId) ?? reports[0];
 
@@ -347,6 +350,16 @@ export const SplitReportViewer: React.FC<SplitReportViewerProps> = ({
             />
             <span className="whitespace-nowrap">Grammar &amp; Citations</span>
           </label>
+          {onOpenInRemover && (
+            <button
+              type="button"
+              onClick={() => onOpenInRemover(report)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition-colors"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              <span>Remove Plagiarism &amp; AI</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onExportPdf(report, metrics)}

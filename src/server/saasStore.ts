@@ -76,6 +76,8 @@ function buildSeedPlans(): SubscriptionPlan[] {
       maxFileSizeMb: 10,
       aiDetectionIncluded: true,
       grammarCheckIncluded: true,
+      plagiarismRemoverIncluded: true,
+      aiRemoverIncluded: true,
       webSearchIncluded: true,
       bulkUploadIncluded: false,
       pdfExportIncluded: true,
@@ -97,6 +99,8 @@ function buildSeedPlans(): SubscriptionPlan[] {
       maxFileSizeMb: 15,
       aiDetectionIncluded: true,
       grammarCheckIncluded: true,
+      plagiarismRemoverIncluded: true,
+      aiRemoverIncluded: true,
       webSearchIncluded: true,
       bulkUploadIncluded: false,
       pdfExportIncluded: true,
@@ -118,6 +122,8 @@ function buildSeedPlans(): SubscriptionPlan[] {
       maxFileSizeMb: 25,
       aiDetectionIncluded: true,
       grammarCheckIncluded: true,
+      plagiarismRemoverIncluded: true,
+      aiRemoverIncluded: true,
       webSearchIncluded: true,
       bulkUploadIncluded: true,
       pdfExportIncluded: true,
@@ -139,6 +145,8 @@ function buildSeedPlans(): SubscriptionPlan[] {
       maxFileSizeMb: 35,
       aiDetectionIncluded: true,
       grammarCheckIncluded: true,
+      plagiarismRemoverIncluded: true,
+      aiRemoverIncluded: true,
       webSearchIncluded: true,
       bulkUploadIncluded: true,
       pdfExportIncluded: true,
@@ -160,6 +168,8 @@ function buildSeedPlans(): SubscriptionPlan[] {
       maxFileSizeMb: 50,
       aiDetectionIncluded: true,
       grammarCheckIncluded: true,
+      plagiarismRemoverIncluded: true,
+      aiRemoverIncluded: true,
       webSearchIncluded: true,
       bulkUploadIncluded: true,
       pdfExportIncluded: true,
@@ -484,13 +494,28 @@ function migrateDb(db: PersistedDatabase): PersistedDatabase {
   } else {
     for (const su of seedUsers) {
       if (su.role === 'admin' && !db.users.some((u) => u.email.toLowerCase() === su.email.toLowerCase())) {
-        db.users.unshift(su);
+        const idCollision = db.users.some((u) => u.id === su.id);
+        db.users.unshift(
+          idCollision ? { ...su, id: `${su.id}-${crypto.randomBytes(3).toString('hex')}` } : su,
+        );
       }
     }
-    db.users = db.users.map((u) => ({
-      ...u,
-      status: u.status ?? 'active',
-    }));
+    const seenUserIds = new Set<string>();
+    db.users = db.users.map((u, idx) => {
+      let resolvedId = u.id;
+      if (u.email.toLowerCase() === 'admin@vericite.io' && u.id === 'usr-admin' && seenUserIds.has('usr-admin')) {
+        resolvedId = 'usr-admin-legacy';
+      }
+      while (!resolvedId || seenUserIds.has(resolvedId)) {
+        resolvedId = `${u.id || 'usr'}-${idx}-${crypto.randomBytes(2).toString('hex')}`;
+      }
+      seenUserIds.add(resolvedId);
+      return {
+        ...u,
+        id: resolvedId,
+        status: u.status ?? 'active',
+      };
+    });
   }
   if (!Array.isArray(db.sessions)) {
     db.sessions = [];
@@ -506,6 +531,8 @@ function migrateDb(db: PersistedDatabase): PersistedDatabase {
       durationDays: p.durationDays ?? def.durationDays,
       maxPapersQuota: p.maxPapersQuota ?? def.maxPapersQuota,
       maxWordsPerDocument: p.maxWordsPerDocument ?? def.maxWordsPerDocument,
+      plagiarismRemoverIncluded: p.plagiarismRemoverIncluded ?? true,
+      aiRemoverIncluded: p.aiRemoverIncluded ?? true,
       webSearchIncluded: p.webSearchIncluded ?? true,
       bulkUploadIncluded: p.bulkUploadIncluded ?? true,
       pdfExportIncluded: p.pdfExportIncluded ?? true,

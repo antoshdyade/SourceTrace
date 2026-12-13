@@ -160,16 +160,16 @@ export const ComplianceAndCode: React.FC = () => {
               <h2 className="text-sm font-semibold text-slate-900">1. MultiPHP, Extensions &amp; MySQL Wizard</h2>
               <p>In <strong>cPanel &rarr; MultiPHP Manager</strong>, select PHP <strong>8.2+</strong>. Enable extensions: <code className="font-mono text-slate-800">pdo_mysql, fileinfo, zip, xml, dom, mbstring, intl, curl</code>.</p>
               <p>In <strong>MultiPHP INI Editor</strong>, set <code className="font-mono text-slate-800">upload_max_filesize = 50M</code>, <code className="font-mono text-slate-800">post_max_size = 55M</code>, <code className="font-mono text-slate-800">memory_limit = 512M</code>.</p>
-              <p>Create DB <code className="font-mono text-slate-800">vericite_prod</code> in <strong>MySQL Database Wizard</strong>, then import <code className="font-mono text-slate-800">database/schema.sql</code> followed by <code className="font-mono text-slate-800">database/schema_saas_billing.sql</code> in phpMyAdmin.</p>
+              <p>Create DB <code className="font-mono text-slate-800">sourcetrace_prod</code> in <strong>MySQL Database Wizard</strong>, then import <code className="font-mono text-slate-800">database/schema.sql</code> followed by <code className="font-mono text-slate-800">database/schema_saas_billing.sql</code> in phpMyAdmin.</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-2 text-xs leading-relaxed text-slate-600">
               <h2 className="text-sm font-semibold text-slate-900">2. Document Root, Composer, .env &amp; Cron Jobs</h2>
-              <p>Place <code className="font-mono text-slate-800">php-blueprint/</code> at <code className="font-mono text-slate-800">/home/user/vericite-app/</code> and point Domain Document Root to <code className="font-mono text-slate-800">.../public</code> so <code className="font-mono text-slate-800">.env</code> &amp; <code className="font-mono text-slate-800">uploads/</code> stay private.</p>
+              <p>Place <code className="font-mono text-slate-800">php-blueprint/</code> at <code className="font-mono text-slate-800">/home/user/sourcetrace-app/</code> and point Domain Document Root to <code className="font-mono text-slate-800">.../public</code> so <code className="font-mono text-slate-800">.env</code> &amp; <code className="font-mono text-slate-800">uploads/</code> stay private.</p>
               <pre className="overflow-x-auto rounded bg-slate-950 p-3 font-mono text-[11px] text-slate-100">
-{`cd ~/vericite-app
+{`cd ~/sourcetrace-app
 composer require smalot/pdfparser guzzlehttp/guzzle dompdf/dompdf vlucas/phpdotenv
 # Cron (Every Minute) in cPanel -> Cron Jobs:
-* * * * * /usr/local/bin/php ~/vericite-app/worker/queue_worker.php --once`}
+* * * * * /usr/local/bin/php ~/sourcetrace-app/worker/queue_worker.php --once`}
               </pre>
             </div>
           </div>
@@ -183,16 +183,16 @@ composer require smalot/pdfparser guzzlehttp/guzzle dompdf/dompdf vlucas/phpdote
               <p>Enable Apache modules and import schemas via SSH or Webmin MySQL module:</p>
               <pre className="overflow-x-auto rounded bg-slate-950 p-3 font-mono text-[11px] text-slate-100">
 {`a2enmod rewrite headers ssl proxy proxy_http
-mysql -u root -p vericite_prod < database/schema.sql
-mysql -u root -p vericite_prod < database/schema_saas_billing.sql`}
+mysql -u root -p sourcetrace_prod < database/schema.sql
+mysql -u root -p sourcetrace_prod < database/schema_saas_billing.sql`}
               </pre>
             </div>
             <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-2 text-xs leading-relaxed text-slate-600">
               <h2 className="text-sm font-semibold text-slate-900">2. Apache VirtualHost &amp; Systemd Worker in Webmin</h2>
-              <p>In <strong>Webmin &rarr; Servers &rarr; Apache Webserver</strong>, set DocumentRoot to <code className="font-mono text-slate-800">/home/domain/vericite-app/public</code>, deny <code className="font-mono text-slate-800">uploads/</code>, and add a systemd service in <strong>System &rarr; Bootup and Shutdown</strong>:</p>
+              <p>In <strong>Webmin &rarr; Servers &rarr; Apache Webserver</strong>, set DocumentRoot to <code className="font-mono text-slate-800">/home/domain/sourcetrace-app/public</code>, deny <code className="font-mono text-slate-800">uploads/</code>, and add a systemd service in <strong>System &rarr; Bootup and Shutdown</strong>:</p>
               <pre className="overflow-x-auto rounded bg-slate-950 p-3 font-mono text-[11px] text-slate-100">
-{`# /etc/systemd/system/vericite-worker.service
-ExecStart=/usr/bin/php /home/domain/vericite-app/worker/queue_worker.php
+{`# /etc/systemd/system/sourcetrace-worker.service
+ExecStart=/usr/bin/php /home/domain/sourcetrace-app/worker/queue_worker.php
 Restart=always
 # Request Let's Encrypt cert in Virtualmin -> SSL Certificate`}
               </pre>
@@ -208,7 +208,7 @@ Restart=always
               <pre className="overflow-x-auto rounded bg-slate-950 p-3 font-mono text-[11px] text-slate-100">
 {`npm install && npm run build
 NODE_ENV=production GEMINI_API_KEY=your_key \\
-  pm2 start "npx tsx server.ts" --name vericite-saas
+  pm2 start "npx tsx server.ts" --name sourcetrace-saas
 pm2 save && pm2 startup`}
               </pre>
             </div>

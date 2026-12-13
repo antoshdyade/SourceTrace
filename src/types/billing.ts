@@ -27,6 +27,8 @@ export interface SubscriptionPlan {
   maxFileSizeMb: number;
   aiDetectionIncluded: boolean;
   grammarCheckIncluded: boolean;
+  plagiarismRemoverIncluded?: boolean;
+  aiRemoverIncluded?: boolean;
   webSearchIncluded: boolean;
   bulkUploadIncluded: boolean;
   pdfExportIncluded: boolean;

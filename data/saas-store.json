@@ -13,6 +13,8 @@
       "maxFileSizeMb": 10,
       "aiDetectionIncluded": true,
       "grammarCheckIncluded": true,
+      "plagiarismRemoverIncluded": true,
+      "aiRemoverIncluded": true,
       "webSearchIncluded": true,
       "bulkUploadIncluded": false,
       "pdfExportIncluded": true,
@@ -34,6 +36,8 @@
       "maxFileSizeMb": 10,
       "aiDetectionIncluded": true,
       "grammarCheckIncluded": true,
+      "plagiarismRemoverIncluded": true,
+      "aiRemoverIncluded": true,
       "webSearchIncluded": true,
       "bulkUploadIncluded": true,
       "pdfExportIncluded": true,
@@ -55,6 +59,8 @@
       "maxFileSizeMb": 25,
       "aiDetectionIncluded": true,
       "grammarCheckIncluded": true,
+      "plagiarismRemoverIncluded": true,
+      "aiRemoverIncluded": true,
       "webSearchIncluded": true,
       "bulkUploadIncluded": true,
       "pdfExportIncluded": true,
@@ -76,6 +82,8 @@
       "maxFileSizeMb": 50,
       "aiDetectionIncluded": true,
       "grammarCheckIncluded": true,
+      "plagiarismRemoverIncluded": true,
+      "aiRemoverIncluded": true,
       "webSearchIncluded": true,
       "bulkUploadIncluded": true,
       "pdfExportIncluded": true,
@@ -97,6 +105,8 @@
       "maxFileSizeMb": 35,
       "aiDetectionIncluded": true,
       "grammarCheckIncluded": true,
+      "plagiarismRemoverIncluded": true,
+      "aiRemoverIncluded": true,
       "webSearchIncluded": true,
       "bulkUploadIncluded": true,
       "pdfExportIncluded": true,
@@ -284,6 +294,26 @@
   ],
   "apiCostLedger": [
     {
+      "id": "cost-1797184901719",
+      "date": "2026-12-13T18:01:41.719Z",
+      "tenantId": "ten-northbridge",
+      "organizationName": "Northbridge Biomedical Institute",
+      "documentTitle": "Hybrid Clean Test (hybrid_full_clean)",
+      "wordsAnalyzed": 33,
+      "estimatedApiCost": 0.01,
+      "grammarCheckUsed": true
+    },
+    {
+      "id": "cost-1797184883573",
+      "date": "2026-12-13T18:01:23.573Z",
+      "tenantId": "ten-d23b0619",
+      "organizationName": "E2E Test Lab Renamed",
+      "documentTitle": "E2E Sample Paper (grammar_checker)",
+      "wordsAnalyzed": 31,
+      "estimatedApiCost": 0.01,
+      "grammarCheckUsed": true
+    },
+    {
       "id": "cost-1797181557821",
       "date": "2026-12-13T17:05:57.821Z",
       "tenantId": "ten-ea20fe13",
@@ -391,6 +421,62 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-5028b175",
+      "timestamp": "2026-12-13T18:13:20.993Z",
+      "actor": "admin@sourcetrace.io",
+      "action": "USER_LOGIN",
+      "target": "usr-admin",
+      "detail": "Signed in as admin."
+    },
+    {
+      "id": "aud-2287d6ae",
+      "timestamp": "2026-12-13T18:01:41.719Z",
+      "actor": "admin@sourcetrace.io",
+      "action": "TOOL_HYBRID_FULL_CLEAN",
+      "target": "Hybrid Clean Test",
+      "detail": "Processed 33 words via hybrid_full_clean (corpus similarity 0% -> 0%)."
+    },
+    {
+      "id": "aud-9d7502e6",
+      "timestamp": "2026-12-13T18:01:32.720Z",
+      "actor": "admin@sourcetrace.io",
+      "action": "USER_LOGIN",
+      "target": "usr-admin",
+      "detail": "Signed in as admin."
+    },
+    {
+      "id": "aud-ee9d59cd",
+      "timestamp": "2026-12-13T18:01:23.573Z",
+      "actor": "e2e_temp_user_1797184875671@example.com",
+      "action": "TOOL_GRAMMAR_CHECKER",
+      "target": "E2E Sample Paper",
+      "detail": "Processed 31 words via grammar_checker (corpus similarity 0% -> 0%)."
+    },
+    {
+      "id": "aud-b1053740",
+      "timestamp": "2026-12-13T18:01:15.813Z",
+      "actor": "e2e_temp_user_1797184875671@example.com",
+      "action": "USER_LOGIN",
+      "target": "usr-fb6d5a56",
+      "detail": "Signed in as student."
+    },
+    {
+      "id": "aud-02863d30",
+      "timestamp": "2026-12-13T18:01:15.644Z",
+      "actor": "admin@sourcetrace.io",
+      "action": "USER_LOGIN",
+      "target": "usr-admin",
+      "detail": "Signed in as admin."
+    },
+    {
+      "id": "aud-931337b0",
+      "timestamp": "2026-12-13T18:00:56.806Z",
+      "actor": "admin@sourcetrace.io",
+      "action": "USER_LOGIN",
+      "target": "usr-admin",
+      "detail": "Signed in as admin."
+    },
     {
       "id": "aud-db87338f",
       "timestamp": "2026-12-13T17:30:52.333Z",
@@ -1222,12 +1308,12 @@
       "tenantId": "ten-northbridge",
       "passwordHash": "b20db13f0f6270dd22796ac44a184ef0:cc81a2d862d02cb6d187e60a350fa13293355e0a0d9cce33604e9e1032aa1f14707e6861fd10b62737cb4f7de8dbb56b58a2fdc74562ec2bb99eead27f895926",
       "createdAt": "2026-12-13T17:30:50.911Z",
-      "lastLoginAt": "2026-12-13T17:30:51.235Z"
+      "lastLoginAt": "2026-12-13T18:13:20.992Z"
     },
     {
-      "id": "usr-admin",
+      "id": "usr-admin-legacy",
       "email": "admin@vericite.io",
-      "fullName": "Platform Administrator",
+      "fullName": "Administrator (Legacy Alias)",
       "role": "admin",
       "tenantId": "ten-northbridge",
       "passwordHash": "5c685b7031a01c619908a39b0b22af28:59551d2e71715e4275d7bb528ff4b28a2a1f5882b2ace190aa305c248433be8756960485ae3409ddcc91741ee741211c1f9916f9e9c81e24cf7740e8d07ff45e",
@@ -1247,5 +1333,30 @@
       "status": "active"
     }
   ],
-  "sessions": []
+  "sessions": [
+    {
+      "token": "9e2b63907e1aaed15af811de313a2b0581a2265128c4e21adfcac152a93221ec",
+      "userId": "usr-admin",
+      "createdAt": "2026-12-13T18:00:56.805Z",
+      "expiresAt": "2026-12-20T18:00:56.805Z"
+    },
+    {
+      "token": "69c3acb1430bfc1d31a898932c60a13fdd66d24d3480d4c83eb9da586b810692",
+      "userId": "usr-admin",
+      "createdAt": "2026-12-13T18:01:15.643Z",
+      "expiresAt": "2026-12-20T18:01:15.643Z"
+    },
+    {
+      "token": "157f9fd4ec2af23798befb52cbf1bcbf700abb47cc864f47c8d562855cdf1408",
+      "userId": "usr-admin",
+      "createdAt": "2026-12-13T18:01:32.720Z",
+      "expiresAt": "2026-12-20T18:01:32.720Z"
+    },
+    {
+      "token": "94de0298a16477e9e19a2cda11d88fa0780173802c499fb6889b9a2615778b08",
+      "userId": "usr-admin",
+      "createdAt": "2026-12-13T18:13:20.992Z",
+      "expiresAt": "2026-12-20T18:13:20.992Z"
+    }
+  ]
 }

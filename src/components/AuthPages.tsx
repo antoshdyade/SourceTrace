@@ -3,6 +3,7 @@ import { Check, Loader2, LogIn, UserPlus } from 'lucide-react';
 import { BillingCycle, SubscriptionPlan, TenantSubscription, UserAccount } from '../types/billing';
 import { apiFetch, readJsonSafe, setAuthToken } from '../utils/apiClient';
 import { BrandLogo } from './BrandLogo';
+import { SiteFooter } from './SiteFooter';
 
 interface AuthPagesProps {
   onAuthenticated: (payload: {
@@ -104,8 +105,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ onAuthenticated }) => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 px-6 py-10">
-      <div className="mx-auto max-w-5xl space-y-8">
+    <div className="flex min-h-screen flex-col bg-slate-50">
+      <div className="mx-auto w-full max-w-5xl flex-1 space-y-8 px-6 py-10">
         {/* Clean Brand Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
           <BrandLogo />
@@ -227,12 +228,12 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ onAuthenticated }) => {
                   <p className="mt-1">Upload .docx, .pdf, .rtf, .txt files or webpage URLs, then export detailed multi-page PDF plagiarism reports.</p>
                 </div>
                 <div className="border-t border-slate-100 pt-3">
-                  <div className="font-semibold text-slate-900">Optional Grammar &amp; Language Audit</div>
-                  <p className="mt-1">Toggle grammar, spelling, punctuation, and academic style review at submission or run on-demand.</p>
+                  <div className="font-semibold text-slate-900">Plagiarism &amp; AI Remover</div>
+                  <p className="mt-1">Rewrite copied passages, humanize robotic AI cadence, and verify similarity reduction before submission.</p>
                 </div>
                 <div className="border-t border-slate-100 pt-3">
-                  <div className="font-semibold text-slate-900">Subscription Quota &amp; Accounting</div>
-                  <p className="mt-1">Metered by expiry days, paper count, word volume, max document size, and automated tax invoicing.</p>
+                  <div className="font-semibold text-slate-900">Grammar Checker &amp; SaaS Quotas</div>
+                  <p className="mt-1">Check grammar, spelling, punctuation, and readability while managing expiry days, papers, and word limits.</p>
                 </div>
               </div>
             </div>
@@ -403,6 +404,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ onAuthenticated }) => {
           </form>
         )}
       </div>
+      <SiteFooter />
     </div>
   );
 };

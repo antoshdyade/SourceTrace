@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FileStack, FileUp, Globe, Loader2, SearchCheck, ShieldCheck, SpellCheck } from 'lucide-react';
 import { SimilarityReport, UserRole } from '../types/report';
 import { SubscriptionPlan, TenantSubscription } from '../types/billing';
@@ -12,6 +12,8 @@ interface SubmissionConsoleProps {
   selectedTenantId: string;
   activeTenant: TenantSubscription | null;
   activePlan: SubscriptionPlan | null;
+  prefillDraft?: { title: string; text: string } | null;
+  onConsumePrefillDraft?: () => void;
   onSelectTenant: (id: string) => void;
   onChangeRole: (role: UserRole) => void;
   onReportCreated: (report: SimilarityReport, stayInSubmit?: boolean) => void;
@@ -34,6 +36,8 @@ export const SubmissionConsole: React.FC<SubmissionConsoleProps> = ({
   selectedTenantId,
   activeTenant,
   activePlan,
+  prefillDraft,
+  onConsumePrefillDraft,
   onSelectTenant,
   onChangeRole,
   onReportCreated,
@@ -54,6 +58,15 @@ export const SubmissionConsole: React.FC<SubmissionConsoleProps> = ({
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
   const [parseNotice, setParseNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!prefillDraft) return;
+    setTitle(prefillDraft.title);
+    setText(prefillDraft.text);
+    setSourceFormat('raw_text');
+    setParseNotice('Loaded cleaned manuscript text ready for full plagiarism & AI verification.');
+    onConsumePrefillDraft?.();
+  }, [prefillDraft, onConsumePrefillDraft]);
 
   const currentTenant = isAdmin
     ? (tenants.find((t) => t.id === selectedTenantId) ?? activeTenant)

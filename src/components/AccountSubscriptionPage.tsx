@@ -36,6 +36,10 @@ export const AccountSubscriptionPage: React.FC<AccountSubscriptionPageProps> = (
 }) => {
   const [selectedPlanId, setSelectedPlanId] = useState(plan?.id ?? allPlans[0]?.id ?? '');
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(tenant?.billingCycle ?? 'monthly');
+  const [profileName, setProfileName] = useState(user.fullName);
+  const [profileOrg, setProfileOrg] = useState(tenant?.organizationName ?? '');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +68,35 @@ export const AccountSubscriptionPage: React.FC<AccountSubscriptionPageProps> = (
       setNotice(successMsg);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to update subscription.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch('/api/auth/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: profileName,
+          organizationName: profileOrg,
+          currentPassword: newPassword ? currentPassword : undefined,
+          newPassword: newPassword || undefined,
+        }),
+      });
+      const data = await readJsonSafe<{ error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || 'Could not update profile.');
+      setCurrentPassword('');
+      setNewPassword('');
+      await onUpdated();
+      setNotice('Account profile and security settings updated.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to save profile changes.');
     } finally {
       setBusy(false);
     }
@@ -266,11 +299,65 @@ export const AccountSubscriptionPage: React.FC<AccountSubscriptionPageProps> = (
 
               {plan && (
                 <div className="border-t border-slate-100 pt-3 text-xs text-slate-600">
-                  Enabled Features: AI Detection ({plan.aiDetectionIncluded ? 'Yes' : 'No'}) · Grammar Check ({plan.grammarCheckIncluded ? 'Yes' : 'No'}) · Web Search ({plan.webSearchIncluded ? 'Yes' : 'No'}) · Bulk Check ({plan.bulkUploadIncluded ? 'Yes' : 'No'}) · PDF Reports ({plan.pdfExportIncluded ? 'Yes' : 'No'})
+                  Enabled Features: AI Detection ({plan.aiDetectionIncluded ? 'Yes' : 'No'}) · Grammar Checker ({plan.grammarCheckIncluded ? 'Yes' : 'No'}) · Plagiarism Remover ({plan.plagiarismRemoverIncluded !== false ? 'Yes' : 'No'}) · AI Remover ({plan.aiRemoverIncluded !== false ? 'Yes' : 'No'}) · Web Search ({plan.webSearchIncluded ? 'Yes' : 'No'}) · PDF Reports ({plan.pdfExportIncluded ? 'Yes' : 'No'})
                 </div>
               )}
             </div>
           </div>
+
+          {/* Account Profile & Password Security */}
+          <form onSubmit={handleSaveProfile} className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
+            <h2 className="text-sm font-semibold text-slate-900">Profile &amp; Account Security</h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Full Name</label>
+                <input
+                  required
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Workspace / Organization</label>
+                <input
+                  value={profileOrg}
+                  onChange={(e) => setProfileOrg(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Current Password (if changing)</label>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Required only for new password"
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">New Password (min 6 chars)</label>
+                <input
+                  type="password"
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Leave blank to keep unchanged"
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-md bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+              >
+                Save Profile Settings
+              </button>
+            </div>
+          </form>
 
           {/* Subscriber Invoices */}
           <div className="rounded-lg border border-slate-200 bg-white overflow-x-auto">
