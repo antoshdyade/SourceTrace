@@ -1,0 +1,80 @@
+/* Phase 4: Split-Screen Similarity Report Viewer Stylesheet */
+:root {
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --border-hairline: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+}
+
+* { box-sizing: border-box; }
+.rv-body {
+  margin: 0;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+.rv-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+}
+.rv-split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  height: calc(100vh - 57px);
+}
+.rv-document-pane {
+  overflow-y: auto;
+  padding: 2rem 3rem;
+  background: var(--bg-canvas);
+}
+.rv-document-canvas {
+  max-width: 72ch;
+  margin: 0 auto;
+  padding: 2.5rem 3rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: 1.0625rem;
+  line-height: 1.75;
+}
+.rv-inspector-pane {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-hairline);
+}
+.rv-score-header {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.rv-score-value {
+  display: block;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.rv-match { cursor: pointer; padding: 0.05rem 0.1rem; border-radius: 2px; }
+.rv-match.is-focused { outline: 2px solid #0f172a; }
+.rv-ai-span { text-decoration: underline wavy #7c3aed; }
+.rv-ann-span { text-decoration: underline dashed #d97706; }
+.rv-tab-panel { display: none; padding: 1rem 1.25rem; }
+.rv-tab-panel.is-active { display: block; }
+.rv-source-card {
+  padding: 0.875rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.rv-source-card.is-focused { border-color: #0f172a; background: #f8fafc; }

@@ -1,0 +1,8 @@
+{
+  "name": "Remix VeriCite Integrity",
+  "description": "Enterprise Plagiarism \u0026 AI-Content Detection platform with interactive similarity reports, real-time exclusion filters, Gemini semantic analysis, and Apache/PHP/MySQL production blueprint.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
