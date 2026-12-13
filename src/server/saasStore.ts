@@ -550,6 +550,7 @@ function migrateDb(db: PersistedDatabase): PersistedDatabase {
       maxPapersQuota: t.maxPapersQuota ?? plan?.maxPapersQuota ?? 100,
       extraCreditPapers: t.extraCreditPapers ?? 0,
       maxWordsPerDocument: t.maxWordsPerDocument ?? plan?.maxWordsPerDocument ?? 25000,
+      featureOverrides: t.featureOverrides ?? {},
     };
   });
   return db;

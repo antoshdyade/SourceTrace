@@ -3,6 +3,20 @@ export type SubscriptionStatus = 'active' | 'trial' | 'past_due' | 'expired' | '
 export type InvoiceStatus = 'paid' | 'pending' | 'overdue' | 'refunded' | 'void';
 export type AccountRole = 'admin' | 'subscriber' | 'instructor' | 'student';
 
+export type FeatureKey =
+  | 'plagiarismRemoverIncluded'
+  | 'aiRemoverIncluded'
+  | 'grammarCheckIncluded'
+  | 'aiDetectionIncluded'
+  | 'webSearchIncluded'
+  | 'bulkUploadIncluded'
+  | 'pdfExportIncluded'
+  | 'apiAccessIncluded'
+  | 'whiteLabelPdfIncluded';
+
+export type FeatureOverrides = Partial<Record<FeatureKey, boolean>>;
+export type EffectiveFeatures = Record<FeatureKey, boolean>;
+
 export interface UserAccount {
   id: string;
   email: string;
@@ -58,6 +72,7 @@ export interface TenantSubscription {
   currentPeriodStart: string;
   currentPeriodEnd: string;
   autoRenew: boolean;
+  featureOverrides?: FeatureOverrides;
   createdAt: string;
 }
 

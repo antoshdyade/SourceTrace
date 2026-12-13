@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ExclusionFilters, SimilarityReport, UserRole } from './types/report';
 import {
+  EffectiveFeatures,
   Invoice,
   SaasAdminState,
   SubscriptionPlan,
   TenantSubscription,
   UserAccount,
 } from './types/billing';
+import { resolveEffectiveFeatures } from './utils/featureEntitlements';
 import { CalculatedReportMetrics, computeReportMetrics } from './utils/similarityEngine';
 import { downloadDetailedReportPdf } from './utils/pdfReportGenerator';
 import { apiFetch, setAuthToken } from './utils/apiClient';
@@ -28,6 +30,7 @@ export default function App() {
   const [user, setUser] = useState<UserAccount | null>(null);
   const [activeTenant, setActiveTenant] = useState<TenantSubscription | null>(null);
   const [activePlan, setActivePlan] = useState<SubscriptionPlan | null>(null);
+  const [effectiveFeatures, setEffectiveFeatures] = useState<EffectiveFeatures | null>(null);
   const [allPlans, setAllPlans] = useState<SubscriptionPlan[]>([]);
   const [myInvoices, setMyInvoices] = useState<Invoice[]>([]);
   const [brandName, setBrandName] = useState('SourceTrace');
@@ -78,6 +81,7 @@ export default function App() {
       if (meData.user) setUser(meData.user);
       setActiveTenant(meData.tenant ?? null);
       setActivePlan(meData.plan ?? null);
+      setEffectiveFeatures(meData.effectiveFeatures ?? null);
       setMyInvoices(Array.isArray(meData.invoices) ? meData.invoices : []);
       if (meData.brandName) setBrandName(meData.brandName);
       if (meData.currencySymbol) setCurrencySymbol(meData.currencySymbol);
@@ -119,6 +123,7 @@ export default function App() {
           setRole(meData.user.role === 'admin' ? 'admin' : 'instructor');
           setActiveTenant(meData.tenant ?? null);
           setActivePlan(meData.plan ?? null);
+          setEffectiveFeatures(meData.effectiveFeatures ?? null);
           setMyInvoices(Array.isArray(meData.invoices) ? meData.invoices : []);
           await loadWorkspaceData(meData.user);
         }
@@ -137,11 +142,13 @@ export default function App() {
     user: UserAccount;
     tenant?: TenantSubscription;
     plan?: SubscriptionPlan;
+    effectiveFeatures?: EffectiveFeatures;
   }) => {
     setUser(payload.user);
     setRole(payload.user.role === 'admin' ? 'admin' : 'instructor');
     setActiveTenant(payload.tenant ?? null);
     setActivePlan(payload.plan ?? null);
+    setEffectiveFeatures(payload.effectiveFeatures ?? null);
     setView('submit');
     await loadWorkspaceData(payload.user);
   };
@@ -156,6 +163,7 @@ export default function App() {
     setUser(null);
     setActiveTenant(null);
     setActivePlan(null);
+    setEffectiveFeatures(null);
     setAdminState(null);
     setReports([]);
     setMyInvoices([]);
@@ -176,6 +184,8 @@ export default function App() {
   }
 
   const isAdmin = user.role === 'admin';
+  const resolvedFeatures =
+    effectiveFeatures ?? resolveEffectiveFeatures(activePlan, activeTenant, isAdmin);
   const activeReport = reports.find((r) => r.id === activeReportId) ?? reports[0];
 
   const handleExportPdf = (rep?: SimilarityReport, metrics?: CalculatedReportMetrics) => {
@@ -349,6 +359,7 @@ export default function App() {
               onSelectReport={setActiveReportId}
               filters={filters}
               onChangeFilters={setFilters}
+              effectiveFeatures={resolvedFeatures}
               onExportPdf={(rep, metrics) => handleExportPdf(rep, metrics)}
               onReportUpdated={handleReportUpdated}
               onOpenInRemover={(rep) => {
@@ -391,6 +402,7 @@ export default function App() {
             selectedTenantId={selectedTenantId}
             activeTenant={activeTenant}
             activePlan={activePlan}
+            effectiveFeatures={resolvedFeatures}
             prefillDraft={scannerPrefill}
             onConsumePrefillDraft={() => setScannerPrefill(null)}
             onSelectTenant={setSelectedTenantId}
@@ -403,6 +415,7 @@ export default function App() {
           <PlagiarismRemoverStudio
             reports={reports}
             activePlan={activePlan}
+            effectiveFeatures={resolvedFeatures}
             brandName={adminState?.settings.brandName || brandName}
             prefill={studioPrefill}
             onConsumePrefill={() => setStudioPrefill(null)}
@@ -419,6 +432,7 @@ export default function App() {
             role={role}
             isAdmin={isAdmin}
             filters={filters}
+            effectiveFeatures={resolvedFeatures}
             onOpenReport={(id) => {
               setActiveReportId(id);
               setView('viewer');
@@ -436,6 +450,7 @@ export default function App() {
             user={user}
             tenant={activeTenant}
             plan={activePlan}
+            effectiveFeatures={resolvedFeatures}
             allPlans={allPlans}
             invoices={myInvoices}
             currencySymbol={currencySymbol}

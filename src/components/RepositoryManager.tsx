@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ExclusionFilters, SimilarityReport, UserRole } from '../types/report';
+import { EffectiveFeatures } from '../types/billing';
 import { CalculatedReportMetrics, computeReportMetrics } from '../utils/similarityEngine';
 
 interface RepositoryManagerProps {
@@ -17,6 +18,7 @@ interface RepositoryManagerProps {
   role: UserRole;
   isAdmin: boolean;
   filters: ExclusionFilters;
+  effectiveFeatures?: EffectiveFeatures;
   onOpenReport: (id: string) => void;
   onToggleIndex: (id: string) => void;
   onDeleteReport: (id: string) => void;
@@ -30,6 +32,7 @@ export const RepositoryManager: React.FC<RepositoryManagerProps> = ({
   role,
   isAdmin,
   filters,
+  effectiveFeatures,
   onOpenReport,
   onToggleIndex,
   onDeleteReport,
@@ -37,6 +40,7 @@ export const RepositoryManager: React.FC<RepositoryManagerProps> = ({
   onPurgeRepository,
   onExportPdf,
 }) => {
+  const canExportPdf = !effectiveFeatures || effectiveFeatures.pdfExportIncluded;
   const [query, setQuery] = useState('');
   const [receiptQuery, setReceiptQuery] = useState('');
   const [verifiedMatch, setVerifiedMatch] = useState<SimilarityReport | null | 'not_found'>(null);
@@ -285,15 +289,17 @@ export const RepositoryManager: React.FC<RepositoryManagerProps> = ({
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => onExportPdf(rep, metrics)}
-                          title="Download PDF Report"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 whitespace-nowrap"
-                        >
-                          <FileDown className="h-3.5 w-3.5" />
-                          PDF
-                        </button>
+                        {canExportPdf && (
+                          <button
+                            type="button"
+                            onClick={() => onExportPdf(rep, metrics)}
+                            title="Download PDF Report"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 whitespace-nowrap"
+                          >
+                            <FileDown className="h-3.5 w-3.5" />
+                            PDF
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onOpenReport(rep.id)}

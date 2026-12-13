@@ -15,6 +15,8 @@ import {
 import {
   AccountRole,
   BillingCycle,
+  FeatureKey,
+  FeatureOverrides,
   Invoice,
   InvoiceStatus,
   PlatformAccountingSettings,
@@ -24,8 +26,162 @@ import {
   TenantSubscription,
   UserAccount,
 } from '../types/billing';
+import {
+  FEATURE_CATALOG,
+  resolveEffectiveFeatures,
+  resolvePlanFeatureDefaults,
+  summarizeFeatureOverrides,
+} from '../utils/featureEntitlements';
 import { downloadInvoicePdf } from '../utils/pdfReportGenerator';
 import { apiFetch, readJsonSafe } from '../utils/apiClient';
+
+interface FeatureAccessMatrixProps {
+  plan?: SubscriptionPlan;
+  overrides: FeatureOverrides;
+  onChange: (next: FeatureOverrides) => void;
+  title?: string;
+}
+
+const FeatureAccessMatrix: React.FC<FeatureAccessMatrixProps> = ({
+  plan,
+  overrides,
+  onChange,
+  title = 'Module & Feature Access Controls (Grant / Revoke)',
+}) => {
+  const planDefaults = resolvePlanFeatureDefaults(plan);
+
+  const setOverride = (key: FeatureKey, mode: 'default' | 'grant' | 'revoke') => {
+    const next: FeatureOverrides = { ...overrides };
+    if (mode === 'default') {
+      delete next[key];
+    } else {
+      next[key] = mode === 'grant';
+    }
+    onChange(next);
+  };
+
+  const handleGrantAll = () => {
+    const next: FeatureOverrides = {};
+    for (const item of FEATURE_CATALOG) {
+      next[item.key] = true;
+    }
+    onChange(next);
+  };
+
+  const handleRevokeRemovers = () => {
+    onChange({
+      ...overrides,
+      plagiarismRemoverIncluded: false,
+      aiRemoverIncluded: false,
+      grammarCheckIncluded: false,
+    });
+  };
+
+  return (
+    <div className="rounded-md border border-slate-200 bg-white p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+        <div>
+          <div className="text-xs font-semibold text-slate-900">{title}</div>
+          <div className="text-[11px] text-slate-500">
+            Override the plan ({plan?.name ?? 'Default'}) by explicitly granting extra modules or revoking access for this user/workspace.
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleGrantAll}
+            className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+          >
+            Grant All
+          </button>
+          <button
+            type="button"
+            onClick={handleRevokeRemovers}
+            className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100"
+          >
+            Revoke Removers &amp; Grammar
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange({})}
+            className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Reset to Plan Default
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {FEATURE_CATALOG.map((item) => {
+          const ov = overrides[item.key];
+          const mode: 'default' | 'grant' | 'revoke' =
+            ov === true ? 'grant' : ov === false ? 'revoke' : 'default';
+          const effective = typeof ov === 'boolean' ? ov : planDefaults[item.key];
+
+          return (
+            <div
+              key={item.key}
+              className="flex flex-col justify-between gap-2 rounded-md border border-slate-200 bg-slate-50/50 p-3"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900">{item.label}</span>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      effective ? 'text-emerald-700' : 'text-red-700'
+                    }`}
+                  >
+                    {effective ? 'Active' : 'Revoked'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{item.description}</p>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[10px] text-slate-500">
+                  {mode === 'default'
+                    ? `Plan: ${planDefaults[item.key] ? 'On' : 'Off'}`
+                    : mode === 'grant'
+                      ? 'Admin Granted'
+                      : 'Admin Revoked'}
+                </span>
+                <div className="inline-flex overflow-hidden rounded border border-slate-200 bg-white text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setOverride(item.key, 'default')}
+                    className={`px-2 py-0.5 font-medium transition-colors ${
+                      mode === 'default' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    Default
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOverride(item.key, 'grant')}
+                    className={`border-l border-slate-200 px-2 py-0.5 font-medium transition-colors ${
+                      mode === 'grant' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-emerald-50'
+                    }`}
+                  >
+                    Grant
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOverride(item.key, 'revoke')}
+                    className={`border-l border-slate-200 px-2 py-0.5 font-medium transition-colors ${
+                      mode === 'revoke' ? 'bg-red-700 text-white' : 'text-slate-600 hover:bg-red-50'
+                    }`}
+                  >
+                    Revoke
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 interface AccountingAdminModuleProps {
   adminState: SaasAdminState;
@@ -103,6 +259,9 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
   const [newUserBillingCycle, setNewUserBillingCycle] = useState<BillingCycle>('monthly');
   const [newUserDurationDays, setNewUserDurationDays] = useState('30');
   const [newUserGenInvoice, setNewUserGenInvoice] = useState(false);
+  const [newUserFeatureOverrides, setNewUserFeatureOverrides] = useState<FeatureOverrides>({});
+  const [editingTenantFeaturesId, setEditingTenantFeaturesId] = useState<string | null>(null);
+  const [tenantFeatureDraft, setTenantFeatureDraft] = useState<FeatureOverrides>({});
   const [editingUser, setEditingUser] = useState<
     | (UserAccount & {
         newPassword?: string;
@@ -116,6 +275,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
         extraCreditWords?: number;
         extendDays?: string;
         resetUsage?: boolean;
+        featureOverrides?: FeatureOverrides;
       })
     | null
   >(null);
@@ -224,6 +384,8 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
       addCreditPapers?: number;
       extendDays?: number;
       resetUsage?: boolean;
+      featureOverrides?: FeatureOverrides;
+      resetFeatureOverrides?: boolean;
     },
   ) => {
     await runAction('Updating subscription...', async () => {
@@ -357,6 +519,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
           billingCycle: newUserTenantId ? undefined : newUserBillingCycle,
           durationDays: newUserTenantId ? undefined : Number(newUserDurationDays || 30),
           generateInvoice: newUserTenantId ? false : newUserGenInvoice,
+          featureOverrides: newUserTenantId ? undefined : newUserFeatureOverrides,
         }),
       });
       const data = await readJsonSafe<{ error?: string }>(res);
@@ -370,6 +533,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
       setNewUserTenantId('');
       setNewUserOrgName('');
       setNewUserGenInvoice(false);
+      setNewUserFeatureOverrides({});
     });
   };
 
@@ -397,6 +561,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
           extraCreditWords: editingUser.extraCreditWords,
           extendDays: editingUser.extendDays ? Number(editingUser.extendDays) : undefined,
           resetUsage: editingUser.resetUsage ?? false,
+          featureOverrides: editingUser.featureOverrides ?? {},
         }),
       });
       const data = await readJsonSafe<{ error?: string }>(res);
@@ -862,6 +1027,15 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                 )}
               </div>
 
+              {!newUserTenantId && (
+                <FeatureAccessMatrix
+                  plan={adminState.plans.find((p) => p.id === newUserPlanId)}
+                  overrides={newUserFeatureOverrides}
+                  onChange={setNewUserFeatureOverrides}
+                  title="Initial Module Permissions (Plagiarism Remover, AI Remover, Grammar & More)"
+                />
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 {!newUserTenantId ? (
                   <label className="flex items-center gap-2 text-xs text-slate-700">
@@ -983,6 +1157,7 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                         monthlyWordQuota: t?.monthlyWordQuota,
                         extraCreditPapers: t?.extraCreditPapers,
                         extraCreditWords: t?.extraCreditWords,
+                        featureOverrides: t?.featureOverrides ?? {},
                       });
                     }}
                     className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs"
@@ -1116,6 +1291,14 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                   </label>
                 </div>
               </div>
+
+              <FeatureAccessMatrix
+                plan={adminState.plans.find((p) => p.id === editingUser.planId)}
+                overrides={editingUser.featureOverrides ?? {}}
+                onChange={(next) => setEditingUser({ ...editingUser, featureOverrides: next })}
+                title="Per-User Feature Grant / Revoke Overrides"
+              />
+
               <div className="flex justify-end gap-2 border-t border-blue-200/70 pt-3">
                 <button
                   type="button"
@@ -1187,18 +1370,41 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                         <td className="px-4 py-3 space-y-1">
                           <div className="font-medium text-slate-900">{org?.organizationName ?? 'Unassigned'}</div>
                           {org && (
-                            <select
-                              aria-label={`Plan for ${u.email}`}
-                              value={org.planId}
-                              onChange={(e) => void handleQuickUserPlanChange(u, e.target.value)}
-                              className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800"
-                            >
-                              {adminState.plans.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name}
-                                </option>
-                              ))}
-                            </select>
+                            <>
+                              <select
+                                aria-label={`Plan for ${u.email}`}
+                                value={org.planId}
+                                onChange={(e) => void handleQuickUserPlanChange(u, e.target.value)}
+                                className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800"
+                              >
+                                {adminState.plans.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                              </select>
+                              {(() => {
+                                const orgPlan = adminState.plans.find((p) => p.id === org.planId);
+                                const ov = summarizeFeatureOverrides(org.featureOverrides);
+                                const eff = resolveEffectiveFeatures(orgPlan, org, u.role === 'admin');
+                                const activeCount = FEATURE_CATALOG.filter((f) => eff[f.key]).length;
+                                return (
+                                  <div className="text-[11px] leading-tight text-slate-500">
+                                    <span>{activeCount}/{FEATURE_CATALOG.length} tools active</span>
+                                    {ov.granted.length > 0 && (
+                                      <span className="ml-1.5 font-medium text-emerald-700">
+                                        +{ov.granted.join(', +')}
+                                      </span>
+                                    )}
+                                    {ov.revoked.length > 0 && (
+                                      <span className="ml-1.5 font-medium text-red-700">
+                                        -{ov.revoked.join(', -')}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+                            </>
                           )}
                         </td>
                         <td className="px-4 py-3 font-mono tabular-nums text-[11px] text-slate-600">
@@ -1260,13 +1466,14 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                                     extraCreditWords: org?.extraCreditWords,
                                     extendDays: '',
                                     resetUsage: false,
+                                    featureOverrides: org?.featureOverrides ?? {},
                                   });
                                   setShowNewUser(false);
                                 }}
                                 className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
                               >
                                 <Pencil className="h-3 w-3" />
-                                Edit
+                                Edit &amp; Features
                               </button>
                               {!isSelf && (
                                 <>
@@ -1426,128 +1633,200 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                   const pct = Math.min(100, Math.round((t.wordsUsedThisCycle / Math.max(1, totalQuota)) * 100));
                   const papersPct = Math.min(100, Math.round(((t.papersUsedThisCycle ?? 0) / Math.max(1, totalPapers)) * 100));
                   const daysLeft = Math.max(0, Math.ceil((new Date(t.currentPeriodEnd).getTime() - Date.now()) / 86400000));
+                  const ov = summarizeFeatureOverrides(t.featureOverrides);
+                  const isEditingFeatures = editingTenantFeaturesId === t.id;
+                  const tenantPlan = adminState.plans.find((p) => p.id === t.planId);
                   return (
-                    <tr key={t.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-900">{t.organizationName}</div>
-                        <div className="text-slate-500">
-                          {t.contactName} · {t.contactEmail}
-                        </div>
-                        {t.taxId && <div className="font-mono text-[11px] text-slate-400">Tax ID: {t.taxId}</div>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          aria-label={`Plan for ${t.organizationName}`}
-                          value={t.planId}
-                          onChange={(e) => handleUpdateTenant(t.id, { planId: e.target.value })}
-                          className="rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900"
-                        >
-                          {adminState.plans.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="mt-1 font-mono tabular-nums text-[11px] text-slate-600">
-                          <span className={daysLeft <= 3 ? 'font-semibold text-red-700' : ''}>
-                            {daysLeft}d left
-                          </span>{' '}
-                          · Ends {new Date(t.currentPeriodEnd).toLocaleDateString()}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex items-center gap-1 font-medium capitalize ${
-                            t.status === 'active'
-                              ? 'text-emerald-700'
-                              : t.status === 'past_due' || t.status === 'suspended' || t.status === 'expired'
-                                ? 'text-red-700'
-                                : 'text-amber-700'
-                          }`}
-                        >
-                          {t.status === 'active' ? (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          ) : (
-                            <ShieldAlert className="h-3.5 w-3.5" />
+                    <React.Fragment key={t.id}>
+                      <tr className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900">{t.organizationName}</div>
+                          <div className="text-slate-500">
+                            {t.contactName} · {t.contactEmail}
+                          </div>
+                          {t.taxId && <div className="font-mono text-[11px] text-slate-400">Tax ID: {t.taxId}</div>}
+                          {(ov.granted.length > 0 || ov.revoked.length > 0) && (
+                            <div className="mt-1 text-[11px]">
+                              {ov.granted.length > 0 && (
+                                <span className="font-medium text-emerald-700 mr-2">
+                                  Granted: {ov.granted.join(', ')}
+                                </span>
+                              )}
+                              {ov.revoked.length > 0 && (
+                                <span className="font-medium text-red-700">
+                                  Revoked: {ov.revoked.join(', ')}
+                                </span>
+                              )}
+                            </div>
                           )}
-                          {t.status.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 min-w-[220px] space-y-2">
-                        <div>
-                          <div className="flex justify-between font-mono tabular-nums text-[11px] text-slate-700">
-                            <span>{(t.papersUsedThisCycle ?? 0).toLocaleString()} papers</span>
-                            <span>{totalPapers.toLocaleString()} cap</span>
-                          </div>
-                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className={`h-full ${papersPct > 90 ? 'bg-red-600' : 'bg-blue-600'}`}
-                              style={{ width: `${papersPct}%` }}
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <div className="flex justify-between font-mono tabular-nums text-[11px] text-slate-700">
-                            <span>{t.wordsUsedThisCycle.toLocaleString()} words</span>
-                            <span>{totalQuota.toLocaleString()} cap</span>
-                          </div>
-                          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className={`h-full ${pct > 90 ? 'bg-red-600' : 'bg-slate-900'}`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateTenant(t.id, { extendDays: 30 })}
-                            className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            aria-label={`Plan for ${t.organizationName}`}
+                            value={t.planId}
+                            onChange={(e) => handleUpdateTenant(t.id, { planId: e.target.value })}
+                            className="rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900"
                           >
-                            +30 Days
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateTenant(t.id, { addCreditPapers: 50 })}
-                            className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                          >
-                            +50 Papers
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateTenant(t.id, { addCreditWords: 250000 })}
-                            className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                          >
-                            +250k Words
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateTenant(t.id, { resetUsage: true })}
-                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                            Reset
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateTenant(t.id, {
-                                status: t.status === 'suspended' ? 'active' : 'suspended',
-                              })
-                            }
-                            className={`rounded border px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
-                              t.status === 'suspended'
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                : 'border-red-200 bg-red-50 text-red-700'
+                            {adminState.plans.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="mt-1 font-mono tabular-nums text-[11px] text-slate-600">
+                            <span className={daysLeft <= 3 ? 'font-semibold text-red-700' : ''}>
+                              {daysLeft}d left
+                            </span>{' '}
+                            · Ends {new Date(t.currentPeriodEnd).toLocaleDateString()}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex items-center gap-1 font-medium capitalize ${
+                              t.status === 'active'
+                                ? 'text-emerald-700'
+                                : t.status === 'past_due' || t.status === 'suspended' || t.status === 'expired'
+                                  ? 'text-red-700'
+                                  : 'text-amber-700'
                             }`}
                           >
-                            {t.status === 'suspended' ? 'Reactivate' : 'Suspend'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                            {t.status === 'active' ? (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            ) : (
+                              <ShieldAlert className="h-3.5 w-3.5" />
+                            )}
+                            {t.status.replace('_', ' ')}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 min-w-[220px] space-y-2">
+                          <div>
+                            <div className="flex justify-between font-mono tabular-nums text-[11px] text-slate-700">
+                              <span>{(t.papersUsedThisCycle ?? 0).toLocaleString()} papers</span>
+                              <span>{totalPapers.toLocaleString()} cap</span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full ${papersPct > 90 ? 'bg-red-600' : 'bg-blue-600'}`}
+                                style={{ width: `${papersPct}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <div className="flex justify-between font-mono tabular-nums text-[11px] text-slate-700">
+                              <span>{t.wordsUsedThisCycle.toLocaleString()} words</span>
+                              <span>{totalQuota.toLocaleString()} cap</span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full ${pct > 90 ? 'bg-red-600' : 'bg-slate-900'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditingFeatures) {
+                                  setEditingTenantFeaturesId(null);
+                                } else {
+                                  setEditingTenantFeaturesId(t.id);
+                                  setTenantFeatureDraft(t.featureOverrides ?? {});
+                                }
+                              }}
+                              className={`rounded border px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
+                                isEditingFeatures
+                                  ? 'border-slate-900 bg-slate-900 text-white'
+                                  : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                              }`}
+                            >
+                              {isEditingFeatures ? 'Close Features' : 'Grant / Revoke Features'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateTenant(t.id, { extendDays: 30 })}
+                              className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              +30 Days
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateTenant(t.id, { addCreditPapers: 50 })}
+                              className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              +50 Papers
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateTenant(t.id, { addCreditWords: 250000 })}
+                              className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              +250k Words
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateTenant(t.id, { resetUsage: true })}
+                              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              <RefreshCw className="h-3 w-3" />
+                              Reset
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateTenant(t.id, {
+                                  status: t.status === 'suspended' ? 'active' : 'suspended',
+                                })
+                              }
+                              className={`rounded border px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
+                                t.status === 'suspended'
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  : 'border-red-200 bg-red-50 text-red-700'
+                              }`}
+                            >
+                              {t.status === 'suspended' ? 'Reactivate' : 'Suspend'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {isEditingFeatures && (
+                        <tr>
+                          <td colSpan={5} className="bg-blue-50/40 px-4 py-4">
+                            <div className="space-y-3">
+                              <FeatureAccessMatrix
+                                plan={tenantPlan}
+                                overrides={tenantFeatureDraft}
+                                onChange={setTenantFeatureDraft}
+                                title={`Feature Access Overrides — ${t.organizationName}`}
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTenantFeaturesId(null)}
+                                  className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await handleUpdateTenant(t.id, {
+                                      featureOverrides: tenantFeatureDraft,
+                                    });
+                                    setEditingTenantFeaturesId(null);
+                                  }}
+                                  className="rounded bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                                >
+                                  Save Organization Features
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -2321,6 +2600,10 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                       <dd className="font-mono font-medium tabular-nums text-slate-900">{plan.seatsIncluded}</dd>
                     </div>
                     <div className="flex justify-between">
+                      <dt className="text-slate-500">AI Detection</dt>
+                      <dd className="font-medium text-slate-900">{plan.aiDetectionIncluded ? 'Included' : 'No'}</dd>
+                    </div>
+                    <div className="flex justify-between">
                       <dt className="text-slate-500">Live Web Search</dt>
                       <dd className="font-medium text-slate-900">{plan.webSearchIncluded ? 'Included' : 'No'}</dd>
                     </div>
@@ -2343,6 +2626,10 @@ export const AccountingAdminModule: React.FC<AccountingAdminModuleProps> = ({
                       <dd className="font-medium text-slate-900">
                         {plan.aiRemoverIncluded !== false ? 'Included' : 'No'}
                       </dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="text-slate-500">PDF Export</dt>
+                      <dd className="font-medium text-slate-900">{plan.pdfExportIncluded ? 'Included' : 'No'}</dd>
                     </div>
                     <div className="flex justify-between">
                       <dt className="text-slate-500">White-Label PDF</dt>

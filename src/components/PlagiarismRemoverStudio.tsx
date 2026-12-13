@@ -14,7 +14,8 @@ import {
   Wand2,
 } from 'lucide-react';
 import { SimilarityReport } from '../types/report';
-import { SubscriptionPlan } from '../types/billing';
+import { EffectiveFeatures, SubscriptionPlan } from '../types/billing';
+import { resolveEffectiveFeatures } from '../utils/featureEntitlements';
 import { apiFetch, readJsonSafe } from '../utils/apiClient';
 import { downloadCleanedDocumentPdf } from '../utils/pdfReportGenerator';
 
@@ -54,6 +55,7 @@ interface RewriteResult {
 interface PlagiarismRemoverStudioProps {
   reports: SimilarityReport[];
   activePlan: SubscriptionPlan | null;
+  effectiveFeatures?: EffectiveFeatures;
   brandName: string;
   prefill: StudioPrefill | null;
   onConsumePrefill: () => void;
@@ -101,11 +103,22 @@ function fileToBase64(file: File): Promise<string> {
 export const PlagiarismRemoverStudio: React.FC<PlagiarismRemoverStudioProps> = ({
   reports,
   activePlan,
+  effectiveFeatures,
   brandName,
   prefill,
   onConsumePrefill,
   onSendToScanner,
 }) => {
+  const features = effectiveFeatures ?? resolveEffectiveFeatures(activePlan, null, false);
+  const isModeDisabled = (id: StudioMode) =>
+    (id === 'plagiarism_remover' && !features.plagiarismRemoverIncluded) ||
+    (id === 'ai_plagiarism_remover' && !features.aiRemoverIncluded) ||
+    (id === 'hybrid_full_clean' &&
+      (!features.plagiarismRemoverIncluded ||
+        !features.aiRemoverIncluded ||
+        !features.grammarCheckIncluded)) ||
+    (id === 'grammar_checker' && !features.grammarCheckIncluded);
+
   const [mode, setMode] = useState<StudioMode>('hybrid_full_clean');
   const [title, setTitle] = useState('Clinical Triage Draft — Integrity Refinement');
   const [inputText, setInputText] = useState(DEMO_SAMPLE);
@@ -125,10 +138,17 @@ export const PlagiarismRemoverStudio: React.FC<PlagiarismRemoverStudioProps> = (
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isModeDisabled(mode)) {
+      const firstEnabled = MODE_META.find((m) => !isModeDisabled(m.id));
+      if (firstEnabled) setMode(firstEnabled.id);
+    }
+  }, [features.plagiarismRemoverIncluded, features.aiRemoverIncluded, features.grammarCheckIncluded]);
+
+  useEffect(() => {
     if (!prefill) return;
     setInputText(prefill.text);
     if (prefill.title) setTitle(prefill.title);
-    if (prefill.mode) setMode(prefill.mode);
+    if (prefill.mode && !isModeDisabled(prefill.mode)) setMode(prefill.mode);
     if (prefill.reportId) setSelectedReportId(prefill.reportId);
     setFlaggedExcerpts(prefill.flaggedExcerpts ?? []);
     setResult(null);
@@ -339,12 +359,7 @@ export const PlagiarismRemoverStudio: React.FC<PlagiarismRemoverStudioProps> = (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {MODE_META.map((m) => {
           const isSelected = mode === m.id;
-          const disabledByPlan =
-            (m.id === 'plagiarism_remover' && activePlan?.plagiarismRemoverIncluded === false) ||
-            (m.id === 'ai_plagiarism_remover' && activePlan?.aiRemoverIncluded === false) ||
-            (m.id === 'hybrid_full_clean' &&
-              (activePlan?.plagiarismRemoverIncluded === false || activePlan?.aiRemoverIncluded === false)) ||
-            (m.id === 'grammar_checker' && activePlan?.grammarCheckIncluded === false);
+          const disabledByPlan = isModeDisabled(m.id);
 
           return (
             <button
@@ -356,17 +371,26 @@ export const PlagiarismRemoverStudio: React.FC<PlagiarismRemoverStudioProps> = (
                 isSelected
                   ? 'border-slate-900 bg-white ring-1 ring-slate-900'
                   : 'border-slate-200 bg-white hover:border-slate-300'
-              } ${disabledByPlan ? 'opacity-50 cursor-not-allowed' : ''}`}
+              } ${disabledByPlan ? 'opacity-50 cursor-not-allowed bg-slate-50' : ''}`}
             >
               <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900">
                 <span>{m.label}</span>
-                {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-slate-900" />}
+                {disabledByPlan ? (
+                  <span className="text-[10px] font-medium text-red-700">Locked</span>
+                ) : (
+                  isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-slate-900" />
+                )}
               </div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">{m.description}</p>
             </button>
           );
         })}
       </div>
+      {MODE_META.every((m) => isModeDisabled(m.id)) && (
+        <div role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          Plagiarism Remover, AI Remover, and Grammar Checker permissions are currently disabled for your plan or revoked by your administrator.
+        </div>
+      )}
 
       {notice && (
         <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
@@ -464,7 +488,7 @@ export const PlagiarismRemoverStudio: React.FC<PlagiarismRemoverStudioProps> = (
               <span className="text-[11px] text-slate-500">{activeModeMeta.label}</span>
               <button
                 type="submit"
-                disabled={isProcessing || isParsing}
+                disabled={isProcessing || isParsing || isModeDisabled(mode)}
                 className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
               >
                 {isProcessing ? (
@@ -528,15 +552,17 @@ export const PlagiarismRemoverStudio: React.FC<PlagiarismRemoverStudioProps> = (
                   <Download className="h-3.5 w-3.5" />
                   <span>TXT</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={!result}
-                  onClick={handleDownloadPdf}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <FileDown className="h-3.5 w-3.5" />
-                  <span>Export PDF</span>
-                </button>
+                {features.pdfExportIncluded && (
+                  <button
+                    type="button"
+                    disabled={!result}
+                    onClick={handleDownloadPdf}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    <span>Export PDF</span>
+                  </button>
+                )}
               </div>
 
               <button

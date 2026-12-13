@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { CalendarClock, CheckCircle2, FileDown, LogOut, PlusCircle, RefreshCw } from 'lucide-react';
 import {
   BillingCycle,
+  EffectiveFeatures,
   Invoice,
   PlatformAccountingSettings,
   SubscriptionPlan,
   TenantSubscription,
   UserAccount,
 } from '../types/billing';
+import { FEATURE_CATALOG, resolveEffectiveFeatures } from '../utils/featureEntitlements';
 import { apiFetch, readJsonSafe } from '../utils/apiClient';
 import { downloadInvoicePdf } from '../utils/pdfReportGenerator';
 
@@ -15,6 +17,7 @@ interface AccountSubscriptionPageProps {
   user: UserAccount;
   tenant: TenantSubscription | null;
   plan: SubscriptionPlan | null;
+  effectiveFeatures?: EffectiveFeatures;
   allPlans: SubscriptionPlan[];
   invoices: Invoice[];
   currencySymbol: string;
@@ -27,6 +30,7 @@ export const AccountSubscriptionPage: React.FC<AccountSubscriptionPageProps> = (
   user,
   tenant,
   plan,
+  effectiveFeatures,
   allPlans,
   invoices,
   currencySymbol,
@@ -34,6 +38,7 @@ export const AccountSubscriptionPage: React.FC<AccountSubscriptionPageProps> = (
   onUpdated,
   onLogout,
 }) => {
+  const features = effectiveFeatures ?? resolveEffectiveFeatures(plan, tenant, user.role === 'admin');
   const [selectedPlanId, setSelectedPlanId] = useState(plan?.id ?? allPlans[0]?.id ?? '');
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(tenant?.billingCycle ?? 'monthly');
   const [profileName, setProfileName] = useState(user.fullName);
@@ -297,11 +302,38 @@ export const AccountSubscriptionPage: React.FC<AccountSubscriptionPageProps> = (
                 </button>
               </div>
 
-              {plan && (
-                <div className="border-t border-slate-100 pt-3 text-xs text-slate-600">
-                  Enabled Features: AI Detection ({plan.aiDetectionIncluded ? 'Yes' : 'No'}) · Grammar Checker ({plan.grammarCheckIncluded ? 'Yes' : 'No'}) · Plagiarism Remover ({plan.plagiarismRemoverIncluded !== false ? 'Yes' : 'No'}) · AI Remover ({plan.aiRemoverIncluded !== false ? 'Yes' : 'No'}) · Web Search ({plan.webSearchIncluded ? 'Yes' : 'No'}) · PDF Reports ({plan.pdfExportIncluded ? 'Yes' : 'No'})
+              <div className="border-t border-slate-100 pt-3">
+                <div className="mb-2 text-xs font-semibold text-slate-900">
+                  Active Feature Entitlements
                 </div>
-              )}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-[11px]">
+                  {FEATURE_CATALOG.map((f) => {
+                    const enabled = features[f.key];
+                    const ov = tenant.featureOverrides?.[f.key];
+                    return (
+                      <div
+                        key={f.key}
+                        className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5"
+                      >
+                        <span className="font-medium text-slate-800">{f.shortLabel}</span>
+                        <span
+                          className={`font-semibold ${
+                            enabled ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {ov === true
+                            ? 'Granted'
+                            : ov === false
+                              ? 'Revoked'
+                              : enabled
+                                ? 'Included'
+                                : 'Off'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 

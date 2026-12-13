@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { FileStack, FileUp, Globe, Loader2, SearchCheck, ShieldCheck, SpellCheck } from 'lucide-react';
 import { SimilarityReport, UserRole } from '../types/report';
-import { SubscriptionPlan, TenantSubscription } from '../types/billing';
+import { EffectiveFeatures, SubscriptionPlan, TenantSubscription } from '../types/billing';
+import { resolveEffectiveFeatures } from '../utils/featureEntitlements';
 import { apiFetch, readJsonSafe } from '../utils/apiClient';
 
 interface SubmissionConsoleProps {
@@ -12,6 +13,7 @@ interface SubmissionConsoleProps {
   selectedTenantId: string;
   activeTenant: TenantSubscription | null;
   activePlan: SubscriptionPlan | null;
+  effectiveFeatures?: EffectiveFeatures;
   prefillDraft?: { title: string; text: string } | null;
   onConsumePrefillDraft?: () => void;
   onSelectTenant: (id: string) => void;
@@ -36,12 +38,14 @@ export const SubmissionConsole: React.FC<SubmissionConsoleProps> = ({
   selectedTenantId,
   activeTenant,
   activePlan,
+  effectiveFeatures,
   prefillDraft,
   onConsumePrefillDraft,
   onSelectTenant,
   onChangeRole,
   onReportCreated,
 }) => {
+  const features = effectiveFeatures ?? resolveEffectiveFeatures(activePlan, activeTenant, isAdmin);
   const [title, setTitle] = useState('Clinical Triage Draft — Pre-Submission Audit');
   const [author, setAuthor] = useState(activeTenant?.contactName ?? 'Dr. Sarah Chen');
   const [text, setText] = useState(SAMPLE_DRAFT);
@@ -392,11 +396,13 @@ export const SubmissionConsole: React.FC<SubmissionConsoleProps> = ({
                 {isParsingFile ? 'Extracting Text...' : 'Import .DOCX, .PDF, .RTF, or .TXT'}
               </span>
               <span className="mt-0.5 text-[11px] text-slate-500">
-                Select 1 file to edit, or 2+ files to batch cross-check
+                {features.bulkUploadIncluded
+                  ? 'Select 1 file to edit, or 2+ files to batch cross-check'
+                  : 'Single-file upload enabled (Bulk upload locked)'}
               </span>
               <input
                 type="file"
-                multiple
+                multiple={features.bulkUploadIncluded}
                 accept=".docx,.pdf,.txt,.md,.rtf"
                 onChange={handleFileChange}
                 disabled={isParsingFile || isSubmitting}
@@ -441,13 +447,24 @@ export const SubmissionConsole: React.FC<SubmissionConsoleProps> = ({
             <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
               <input
                 type="checkbox"
-                checked={enableWebSearch}
+                checked={enableWebSearch && features.webSearchIncluded}
                 onChange={(e) => setEnableWebSearch(e.target.checked)}
-                disabled={activePlan ? !activePlan.webSearchIncluded : false}
+                disabled={!features.webSearchIncluded}
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900"
               />
-              <span>Search live internet sources (Google Search grounding)</span>
+              <span>
+                Search live internet sources (Google Search grounding)
+                {!features.webSearchIncluded && (
+                  <span className="ml-1 text-[11px] text-red-700">(Revoked / Not in plan)</span>
+                )}
+              </span>
             </label>
+
+            {!features.aiDetectionIncluded && (
+              <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                AI Content Detection is currently disabled for your workspace.
+              </div>
+            )}
 
             {reports.length > 0 && (
               <div className="border-t border-slate-100 pt-2.5">
@@ -481,13 +498,16 @@ export const SubmissionConsole: React.FC<SubmissionConsoleProps> = ({
             <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
               <input
                 type="checkbox"
-                checked={includeGrammarCheck}
+                checked={includeGrammarCheck && features.grammarCheckIncluded}
                 onChange={(e) => setIncludeGrammarCheck(e.target.checked)}
-                disabled={activePlan ? !activePlan.grammarCheckIncluded : false}
+                disabled={!features.grammarCheckIncluded}
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
               />
               <span>
                 Run optional grammar, spelling, punctuation, citation, and readability check.
+                {!features.grammarCheckIncluded && (
+                  <span className="ml-1 text-[11px] text-red-700">(Revoked / Not in plan)</span>
+                )}
               </span>
             </label>
 

@@ -27,6 +27,7 @@ import {
   GroupedSourceSummary,
   computeReportMetrics,
 } from '../utils/similarityEngine';
+import { EffectiveFeatures } from '../types/billing';
 import { apiFetch, readJsonSafe } from '../utils/apiClient';
 
 interface SplitReportViewerProps {
@@ -35,6 +36,7 @@ interface SplitReportViewerProps {
   onSelectReport: (id: string) => void;
   filters: ExclusionFilters;
   onChangeFilters: (next: ExclusionFilters) => void;
+  effectiveFeatures?: EffectiveFeatures;
   onExportPdf: (report: SimilarityReport, metrics: CalculatedReportMetrics) => void;
   onReportUpdated: (updated: SimilarityReport) => void;
   onOpenInRemover?: (report: SimilarityReport) => void;
@@ -48,11 +50,19 @@ export const SplitReportViewer: React.FC<SplitReportViewerProps> = ({
   onSelectReport,
   filters,
   onChangeFilters,
+  effectiveFeatures,
   onExportPdf,
   onReportUpdated,
   onOpenInRemover,
 }) => {
   const report = reports.find((r) => r.id === activeReportId) ?? reports[0];
+  const canUseRemover =
+    !effectiveFeatures ||
+    effectiveFeatures.plagiarismRemoverIncluded ||
+    effectiveFeatures.aiRemoverIncluded ||
+    effectiveFeatures.grammarCheckIncluded;
+  const canExportPdf = !effectiveFeatures || effectiveFeatures.pdfExportIncluded;
+  const canUseGrammar = !effectiveFeatures || effectiveFeatures.grammarCheckIncluded;
 
   const [activeTab, setActiveTab] = useState<InspectorTab>('matches');
   const [focusedGroupHash, setFocusedGroupHash] = useState<string | null>(null);
@@ -350,7 +360,7 @@ export const SplitReportViewer: React.FC<SplitReportViewerProps> = ({
             />
             <span className="whitespace-nowrap">Grammar &amp; Citations</span>
           </label>
-          {onOpenInRemover && (
+          {onOpenInRemover && canUseRemover && (
             <button
               type="button"
               onClick={() => onOpenInRemover(report)}
@@ -360,14 +370,16 @@ export const SplitReportViewer: React.FC<SplitReportViewerProps> = ({
               <span>Remove Plagiarism &amp; AI</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => onExportPdf(report, metrics)}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
-          >
-            <FileDown className="h-3.5 w-3.5" />
-            <span>Download PDF Report</span>
-          </button>
+          {canExportPdf && (
+            <button
+              type="button"
+              onClick={() => onExportPdf(report, metrics)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              <span>Download PDF Report</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -904,7 +916,7 @@ export const SplitReportViewer: React.FC<SplitReportViewerProps> = ({
                     <button
                       type="button"
                       onClick={handleRunOptionalGrammar}
-                      disabled={isRunningGrammar}
+                      disabled={isRunningGrammar || !canUseGrammar}
                       className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
                     >
                       {isRunningGrammar ? (
@@ -912,6 +924,8 @@ export const SplitReportViewer: React.FC<SplitReportViewerProps> = ({
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           <span>Checking...</span>
                         </>
+                      ) : !canUseGrammar ? (
+                        <span>Grammar Locked</span>
                       ) : (
                         <span>{report.grammarCheckEnabled ? 'Re-run Check' : 'Run Grammar Check'}</span>
                       )}

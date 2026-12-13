@@ -30,6 +30,11 @@ import {
 } from './src/server/plagiarismMatcher.ts';
 import type { SimilarityReport } from './src/types/report.ts';
 import type { AccountRole, BillingCycle, TenantSubscription } from './src/types/billing.ts';
+import {
+  resolveEffectiveFeatures,
+  sanitizeFeatureOverrides,
+  summarizeFeatureOverrides,
+} from './src/utils/featureEntitlements.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -313,7 +318,13 @@ app.post('/api/auth/register', (req, res) => {
   saveDb(db);
 
   setSessionCookie(req, res, token);
-  return res.json({ token, user: sanitizeUser(user), tenant, plan });
+  return res.json({
+    token,
+    user: sanitizeUser(user),
+    tenant,
+    plan,
+    effectiveFeatures: resolveEffectiveFeatures(plan, tenant, user.role === 'admin'),
+  });
 });
 
 // Auth: Sign In
@@ -348,7 +359,13 @@ app.post('/api/auth/login', (req, res) => {
   saveDb(db);
 
   setSessionCookie(req, res, token);
-  return res.json({ token, user: sanitizeUser(user), tenant, plan });
+  return res.json({
+    token,
+    user: sanitizeUser(user),
+    tenant,
+    plan,
+    effectiveFeatures: resolveEffectiveFeatures(plan, tenant, user.role === 'admin'),
+  });
 });
 
 // Auth: Sign Out
@@ -376,6 +393,7 @@ app.get('/api/auth/me', (req, res) => {
     user: sanitizeUser(resolved.user),
     tenant: resolved.tenant,
     plan,
+    effectiveFeatures: resolveEffectiveFeatures(plan, resolved.tenant, resolved.user.role === 'admin'),
     invoices: myInvoices,
     brandName: db.settings.brandName,
     currencySymbol: db.settings.currencySymbol,
@@ -489,7 +507,11 @@ app.post('/api/auth/subscribe', requireAuth, (req, res) => {
 
   saveDb(db);
   const updatedPlan = db.plans.find((p) => p.id === tenant.planId);
-  return res.json({ tenant, plan: updatedPlan });
+  return res.json({
+    tenant,
+    plan: updatedPlan,
+    effectiveFeatures: resolveEffectiveFeatures(updatedPlan, tenant, authReq.authUser.role === 'admin'),
+  });
 });
 
 // Self-service user profile & password update
@@ -719,6 +741,12 @@ app.post('/api/analyze', requireAuth, async (req, res) => {
     const tenant = db.tenants.find((t) => t.id === targetTenantId);
     const plan = tenant ? db.plans.find((p) => p.id === tenant.planId) : undefined;
 
+    const effectiveFeatures = resolveEffectiveFeatures(
+      plan,
+      tenant,
+      authReq.authUser.role === 'admin',
+    );
+
     if (tenant) {
       const isExpired = new Date().getTime() > new Date(tenant.currentPeriodEnd).getTime();
       if (isExpired && tenant.status !== 'expired') {
@@ -747,9 +775,9 @@ app.post('/api/analyze', requireAuth, async (req, res) => {
           error: `Monthly word quota exceeded (${tenant.wordsUsedThisCycle.toLocaleString()}/${totalWordCap.toLocaleString()} words).`,
         });
       }
-      if (includeGrammarCheck && plan && !plan.grammarCheckIncluded) {
+      if (includeGrammarCheck && !effectiveFeatures.grammarCheckIncluded) {
         return res.status(403).json({
-          error: `Grammar & Language checking is not included in the "${plan.name}" plan.`,
+          error: 'Grammar Checker is disabled on your current plan or revoked by administrator.',
         });
       }
     }
@@ -778,7 +806,7 @@ app.post('/api/analyze', requireAuth, async (req, res) => {
     const ai = getGeminiClient();
 
     // Optional Live Internet Search Grounding (discovers real web articles matching this paper)
-    const canWebSearch = Boolean(enableWebSearch) && (plan ? plan.webSearchIncluded : true);
+    const canWebSearch = Boolean(enableWebSearch) && effectiveFeatures.webSearchIncluded;
     const webDocs = canWebSearch ? await searchWebSourcesForDocument(ai, normalizedText) : [];
 
     const combinedCorpus: RepositoryDoc[] = [...REFERENCE_CORPUS, ...repoDocs, ...webDocs];
@@ -796,6 +824,11 @@ app.post('/api/analyze', requireAuth, async (req, res) => {
       )
       .join('\n---\n');
 
+    const canAiDetect = effectiveFeatures.aiDetectionIncluded;
+    const aiInstruction = canAiDetect
+      ? 'Also evaluate AI-writing probability (perplexity & burstiness) and flag quotes and bibliography spans.'
+      : 'Skip AI-writing detection (set ai_writing.ai_probability_pct to 0, ai_confidence to "low", assessment strings to "AI detection disabled", and stylistic_markers to []). Flag quotes and bibliography spans.';
+
     const grammarInstruction = includeGrammarCheck
       ? `ADDITIONALLY, run a thorough Grammar, Spelling, Punctuation, Citation, and Academic Language check calibrated for "${languageVariant}". Populate grammar_summary (score_pct 0-100, readability_level, summary_notes) and populate annotations with concrete issues using verbatim flagged_substring values.`
       : `DO NOT perform grammar or spelling checks; set grammar_summary.score_pct to 0, readability_level to "Disabled", summary_notes to "Optional grammar check not enabled", and return an empty annotations array [].`;
@@ -806,7 +839,8 @@ app.post('/api/analyze', requireAuth, async (req, res) => {
         'You are an enterprise plagiarism, paraphrase, and AI-writing detection engine. ' +
         'Compare SUBMITTED_DOCUMENT carefully against every source in CANDIDATE_SOURCES. ' +
         'Detect BOTH direct copying AND paraphrased/mosaic/reworded ideas where sentences or arguments overlap with any candidate source, even when wording or sentence order was changed. ' +
-        'Also evaluate AI-writing probability (perplexity & burstiness) and flag quotes and bibliography spans. ' +
+        aiInstruction +
+        ' ' +
         grammarInstruction +
         ' Every submitted_substring and flagged_substring MUST be copied verbatim from SUBMITTED_DOCUMENT.',
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -1024,21 +1058,29 @@ app.post('/api/analyze', requireAuth, async (req, res) => {
       wordCount,
       charCount: normalizedText.length,
       extractedText: normalizedText,
-      aiWriting: {
-        probabilityPct: Math.max(0, Math.min(100, Number(parsed.ai_writing?.ai_probability_pct ?? 0))),
-        confidence: (['low', 'medium', 'high'].includes(String(parsed.ai_writing?.ai_confidence))
-          ? String(parsed.ai_writing?.ai_confidence)
-          : 'low') as 'low' | 'medium' | 'high',
-        perplexityAssessment: String(
-          parsed.ai_writing?.perplexity_assessment ??
-            (geminiUnavailable ? 'AI stylometry temporarily unavailable during provider peak load.' : ''),
-        ),
-        burstinessAssessment: String(
-          parsed.ai_writing?.burstiness_assessment ??
-            (geminiUnavailable ? '4-gram exact and fuzzy sentence similarity algorithms ran normally.' : ''),
-        ),
-        markers: aiMarkers,
-      },
+      aiWriting: canAiDetect
+        ? {
+            probabilityPct: Math.max(0, Math.min(100, Number(parsed.ai_writing?.ai_probability_pct ?? 0))),
+            confidence: (['low', 'medium', 'high'].includes(String(parsed.ai_writing?.ai_confidence))
+              ? String(parsed.ai_writing?.ai_confidence)
+              : 'low') as 'low' | 'medium' | 'high',
+            perplexityAssessment: String(
+              parsed.ai_writing?.perplexity_assessment ??
+                (geminiUnavailable ? 'AI stylometry temporarily unavailable during provider peak load.' : ''),
+            ),
+            burstinessAssessment: String(
+              parsed.ai_writing?.burstiness_assessment ??
+                (geminiUnavailable ? '4-gram exact and fuzzy sentence similarity algorithms ran normally.' : ''),
+            ),
+            markers: aiMarkers,
+          }
+        : {
+            probabilityPct: 0,
+            confidence: 'low' as const,
+            perplexityAssessment: 'AI content detection is disabled on this workspace plan or revoked by administrator.',
+            burstinessAssessment: '4-gram exact and fuzzy sentence similarity algorithms ran normally.',
+            markers: [],
+          },
       matches: [...localAndFuzzyMatches, ...semanticMatches],
       annotations,
     };
@@ -1088,6 +1130,14 @@ app.post('/api/grammar-check', requireAuth, async (req, res) => {
     }
     if (authReq.authUser.role !== 'admin' && report.tenantId !== authReq.authUser.tenantId) {
       return res.status(403).json({ error: 'Access denied.' });
+    }
+    const tenant = db.tenants.find((t) => t.id === authReq.authUser.tenantId);
+    const plan = tenant ? db.plans.find((p) => p.id === tenant.planId) : undefined;
+    const effective = resolveEffectiveFeatures(plan, tenant, authReq.authUser.role === 'admin');
+    if (authReq.authUser.role !== 'admin' && !effective.grammarCheckIncluded) {
+      return res.status(403).json({
+        error: 'Grammar Checker is disabled on your current plan or revoked by administrator.',
+      });
     }
 
     const ai = getGeminiClient();
@@ -1196,6 +1246,11 @@ app.post('/api/rewrite-and-check', requireAuth, async (req, res) => {
     const db = loadDb();
     const tenant = db.tenants.find((t) => t.id === authReq.authUser.tenantId);
     const plan = tenant ? db.plans.find((p) => p.id === tenant.planId) : undefined;
+    const effectiveFeatures = resolveEffectiveFeatures(
+      plan,
+      tenant,
+      authReq.authUser.role === 'admin',
+    );
 
     if (tenant && authReq.authUser.role !== 'admin') {
       if (['suspended', 'cancelled', 'expired'].includes(tenant.status)) {
@@ -1203,17 +1258,31 @@ app.post('/api/rewrite-and-check', requireAuth, async (req, res) => {
           error: `Subscription for "${tenant.organizationName}" is ${tenant.status}. Please renew or upgrade.`,
         });
       }
-      if (validMode === 'plagiarism_remover' && plan && plan.plagiarismRemoverIncluded === false) {
-        return res.status(403).json({ error: 'Your current plan does not include the Plagiarism Remover.' });
+      if (validMode === 'plagiarism_remover' && !effectiveFeatures.plagiarismRemoverIncluded) {
+        return res.status(403).json({
+          error: 'Plagiarism Remover is not included in your plan or has been revoked by administrator.',
+        });
       }
-      if (validMode === 'ai_plagiarism_remover' && plan && plan.aiRemoverIncluded === false) {
-        return res.status(403).json({ error: 'Your current plan does not include the AI Plagiarism Remover.' });
+      if (validMode === 'ai_plagiarism_remover' && !effectiveFeatures.aiRemoverIncluded) {
+        return res.status(403).json({
+          error: 'AI Plagiarism Remover is not included in your plan or has been revoked by administrator.',
+        });
       }
-      if (validMode === 'hybrid_full_clean' && plan && (plan.plagiarismRemoverIncluded === false || plan.aiRemoverIncluded === false)) {
-        return res.status(403).json({ error: 'Your current plan does not include full hybrid plagiarism & AI cleaning.' });
+      if (
+        validMode === 'hybrid_full_clean' &&
+        (!effectiveFeatures.plagiarismRemoverIncluded ||
+          !effectiveFeatures.aiRemoverIncluded ||
+          !effectiveFeatures.grammarCheckIncluded)
+      ) {
+        return res.status(403).json({
+          error:
+            'Hybrid Full Clean requires Plagiarism Remover, AI Plagiarism Remover, and Grammar Checker permissions.',
+        });
       }
-      if (validMode === 'grammar_checker' && plan && !plan.grammarCheckIncluded) {
-        return res.status(403).json({ error: 'Your current plan does not include the Grammar Checker.' });
+      if (validMode === 'grammar_checker' && !effectiveFeatures.grammarCheckIncluded) {
+        return res.status(403).json({
+          error: 'Grammar Checker is not included in your plan or has been revoked by administrator.',
+        });
       }
     }
 
@@ -1534,6 +1603,7 @@ app.post('/api/admin/users', requireAdmin, (req, res) => {
     durationDays,
     status = 'active',
     generateInvoice = false,
+    featureOverrides,
   } = req.body ?? {};
   const cleanEmail = String(email ?? '').trim().toLowerCase();
   const cleanName = String(fullName ?? '').trim();
@@ -1549,6 +1619,7 @@ app.post('/api/admin/users', requireAdmin, (req, res) => {
   }
 
   let resolvedTenantId = typeof tenantId === 'string' && db.tenants.some((t) => t.id === tenantId) ? tenantId : '';
+  const sanitizedOverrides = sanitizeFeatureOverrides(featureOverrides);
   if (!resolvedTenantId) {
     const selectedPlan = db.plans.find((p) => p.id === planId) ?? db.plans.find((p) => p.id === 'plan-trial') ?? db.plans[0];
     const resolvedCycle: BillingCycle =
@@ -1581,6 +1652,7 @@ app.post('/api/admin/users', requireAdmin, (req, res) => {
       currentPeriodStart: now.toISOString(),
       currentPeriodEnd: new Date(now.getTime() + resolvedDays * 86400000).toISOString(),
       autoRenew: resolvedCycle !== 'trial',
+      featureOverrides: sanitizedOverrides,
       createdAt: now.toISOString(),
     };
     db.tenants.unshift(newTenant);
@@ -1665,6 +1737,8 @@ app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
     extraCreditPapers,
     extraCreditWords,
     resetUsage,
+    featureOverrides,
+    resetFeatureOverrides,
   } = req.body ?? {};
 
   if (typeof fullName === 'string' && fullName.trim()) {
@@ -1705,7 +1779,7 @@ app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
     user.passwordHash = hashPassword(newPassword);
   }
 
-  // Unified plan, organization & quota management on the user's workspace
+  // Unified plan, organization, quota & feature override management on the user's workspace
   const tenant = db.tenants.find((t) => t.id === user.tenantId);
   if (tenant) {
     if (typeof organizationName === 'string' && organizationName.trim()) {
@@ -1756,14 +1830,24 @@ app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
       tenant.wordsUsedThisCycle = 0;
       tenant.papersUsedThisCycle = 0;
     }
+    if (resetFeatureOverrides === true) {
+      tenant.featureOverrides = {};
+    } else if (featureOverrides && typeof featureOverrides === 'object') {
+      tenant.featureOverrides = sanitizeFeatureOverrides(featureOverrides);
+    }
   }
 
+  const ovSummary = summarizeFeatureOverrides(tenant?.featureOverrides);
+  const ovNote =
+    ovSummary.granted.length || ovSummary.revoked.length
+      ? ` | Feature overrides: +[${ovSummary.granted.join(', ')}] -[${ovSummary.revoked.join(', ')}]`
+      : '';
   appendAuditLog(
     db,
     authReq.authUser.email,
     'USER_UPDATED',
     user.email,
-    `Updated user "${user.fullName}" (type: ${user.role}, status: ${user.status ?? 'active'}, plan: ${tenant?.planId ?? 'none'}).`,
+    `Updated user "${user.fullName}" (type: ${user.role}, status: ${user.status ?? 'active'}, plan: ${tenant?.planId ?? 'none'}${ovNote}).`,
   );
   saveDb(db);
   res.json(sanitizeUser(user));
@@ -1943,6 +2027,7 @@ app.post('/api/admin/tenants', requireAdmin, (req, res) => {
     currentPeriodStart: now.toISOString(),
     currentPeriodEnd: new Date(now.getTime() + durationDays * 86400000).toISOString(),
     autoRenew: true,
+    featureOverrides: sanitizeFeatureOverrides(body.featureOverrides),
     createdAt: now.toISOString(),
   };
   db.tenants.unshift(tenant);
@@ -2014,6 +2099,11 @@ app.patch('/api/admin/tenants/:id', requireAdmin, (req, res) => {
     tenant.papersUsedThisCycle = 0;
   }
   if (typeof body.autoRenew === 'boolean') tenant.autoRenew = body.autoRenew;
+  if (body.resetFeatureOverrides === true) {
+    tenant.featureOverrides = {};
+  } else if (body.featureOverrides && typeof body.featureOverrides === 'object') {
+    tenant.featureOverrides = sanitizeFeatureOverrides(body.featureOverrides);
+  }
 
   appendAuditLog(
     db,
