@@ -35,12 +35,193 @@ import {
   sanitizeFeatureOverrides,
   summarizeFeatureOverrides,
 } from './src/utils/featureEntitlements.ts';
+import {
+  ATTRIBUTION_SIG,
+  getCopyrightNotice,
+  verifyAttributionIntegrity,
+} from './src/utils/branding.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const EXPECTED_ATTRIBUTION_SHA256 = '27d869b4d91843733e67193c97e2eec326f8de75c4b24887c8d5199a3075730f';
+const EXPECTED_ATTRIBUTION_SIG = '3a9207a9-c0f0acfd-2c';
+
+let cachedIntegrityResult: { checkedAt: number; ok: boolean; reason?: string } | null = null;
+
+function evaluateSystemIntegrity(force = false): { ok: boolean; reason?: string } {
+  const now = Date.now();
+  if (!force && cachedIntegrityResult && now - cachedIntegrityResult.checkedAt < 1500) {
+    return cachedIntegrityResult;
+  }
+
+  const fail = (reason: string) => {
+    cachedIntegrityResult = { checkedAt: now, ok: false, reason };
+    return cachedIntegrityResult;
+  };
+
+  try {
+    // 1. Runtime signature & SHA-256 cryptographic verification
+    if (ATTRIBUTION_SIG !== EXPECTED_ATTRIBUTION_SIG) {
+      return fail('Runtime attribution signature constant was modified.');
+    }
+    const credit = verifyAttributionIntegrity();
+    const sha256 = crypto.createHash('sha256').update(credit, 'utf8').digest('hex');
+    if (sha256 !== EXPECTED_ATTRIBUTION_SHA256) {
+      return fail('Runtime attribution SHA-256 digest verification failed.');
+    }
+    const notice = getCopyrightNotice('SourceTrace');
+    if (!notice.includes(credit)) {
+      return fail('Copyright notice generator omitted mandatory developer attribution.');
+    }
+
+    // 2. Source-level cross-file integrity verification (catches edits even without restart)
+    const srcDir = path.resolve(__dirname, 'src');
+    if (fs.existsSync(srcDir)) {
+      const brandingSrc = fs.readFileSync(path.join(srcDir, 'utils', 'branding.ts'), 'utf-8');
+      if (
+        !brandingSrc.includes(EXPECTED_ATTRIBUTION_SIG) ||
+        !brandingSrc.includes('verifyAttributionIntegrity') ||
+        !brandingSrc.includes('verifyAttributionDomNode')
+      ) {
+        return fail('Core branding module attribution guard was altered or removed.');
+      }
+
+      // Decode disk bytes from branding.ts directly so live edits fail immediately
+      const segMatches = [...brandingSrc.matchAll(/const ATTR_SEG_[1-4]\s*=\s*\[([^\]]+)\]/g)];
+      if (segMatches.length !== 4) {
+        return fail('Encoded attribution segments in branding module were modified.');
+      }
+      const diskBytes = segMatches.flatMap((m) =>
+        m[1]
+          .split(',')
+          .map((n) => Number(n.trim()))
+          .filter((n) => Number.isFinite(n)),
+      );
+      const diskCredit = diskBytes
+        .map((b, idx) => String.fromCharCode(b ^ ((0x5a + idx * 7) & 0xff)))
+        .join('');
+      const diskSha256 = crypto.createHash('sha256').update(diskCredit, 'utf8').digest('hex');
+      if (diskSha256 !== EXPECTED_ATTRIBUTION_SHA256) {
+        return fail('On-disk developer attribution payload failed SHA-256 verification.');
+      }
+
+      const requiredChecks: Array<{ rel: string; tokens: string[] }> = [
+        {
+          rel: 'components/SiteFooter.tsx',
+          tokens: ['verifyAttributionIntegrity', 'data-attribution-lock="verified"', 'MutationObserver'],
+        },
+        {
+          rel: 'App.tsx',
+          tokens: ['<SiteFooter', 'useAttributionWatchdog', 'IntegrityLockScreen'],
+        },
+        {
+          rel: 'components/AuthPages.tsx',
+          tokens: ['<SiteFooter', 'useAttributionWatchdog', 'IntegrityLockScreen'],
+        },
+        {
+          rel: 'utils/pdfReportGenerator.ts',
+          tokens: ['verifyAttributionIntegrity', 'getCopyrightNotice'],
+        },
+        {
+          rel: 'utils/similarityEngine.ts',
+          tokens: ['verifyAttributionIntegrity', 'getCopyrightNotice'],
+        },
+      ];
+
+      for (const spec of requiredChecks) {
+        const filePath = path.join(srcDir, spec.rel);
+        if (!fs.existsSync(filePath)) {
+          return fail(`Required attribution module missing: ${spec.rel}`);
+        }
+        const content = fs.readFileSync(filePath, 'utf-8');
+        for (const token of spec.tokens) {
+          if (!content.includes(token)) {
+            return fail(`Attribution safeguard removed from ${spec.rel}.`);
+          }
+        }
+      }
+    }
+
+    // 3. Production dist bundle verification
+    if (process.env.NODE_ENV === 'production') {
+      const assetsDir = path.resolve(__dirname, 'dist', 'assets');
+      if (fs.existsSync(assetsDir)) {
+        const jsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith('.js'));
+        const bundleText = jsFiles
+          .map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf-8'))
+          .join('\n');
+        if (!bundleText.includes(EXPECTED_ATTRIBUTION_SIG) || !bundleText.includes('attribution-lock')) {
+          return fail('Compiled production bundle failed attribution integrity check.');
+        }
+      }
+    }
+
+    // 4. PHP blueprint template verification
+    const phpViewerPath = path.resolve(__dirname, 'php-blueprint', 'templates', 'report', 'viewer.php');
+    if (fs.existsSync(phpViewerPath)) {
+      const phpSrc = fs.readFileSync(phpViewerPath, 'utf-8');
+      if (!phpSrc.includes(EXPECTED_ATTRIBUTION_SHA256) || !phpSrc.includes(credit)) {
+        return fail('PHP report template attribution safeguard was altered or removed.');
+      }
+    }
+
+    cachedIntegrityResult = { checkedAt: now, ok: true };
+    return cachedIntegrityResult;
+  } catch (err: unknown) {
+    return fail(err instanceof Error ? err.message : 'Core attribution integrity check failed.');
+  }
+}
+
+function renderSystemHaltedHtml(reason?: string): string {
+  const safeReason = String(reason ?? 'Core attribution verification failed.')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>503 System Halted — SourceTrace</title>
+</head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#020617;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;padding:24px;">
+  <div style="max-width:520px;width:100%;border:1px solid #991b1b;background:#0f172a;border-radius:10px;padding:32px;">
+    <div style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#f87171;">HTTP 503 · System Halted</div>
+    <h1 style="margin:8px 0 12px;font-size:20px;color:#ffffff;">Application Offline — Core Integrity Violation</h1>
+    <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#cbd5e1;">
+      This system has automatically shut down because the hardcoded developer attribution notice was modified, bypassed, or removed.
+    </p>
+    <div style="background:#020617;border:1px solid #1e293b;border-radius:6px;padding:12px 14px;font-family:monospace;font-size:12px;color:#fca5a5;">
+      ${safeReason}
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 const app = express();
 app.set('trust proxy', 1);
+
+// Fail-closed attribution gate across ALL API and UI routes
+app.use((req, res, next) => {
+  const integrity = evaluateSystemIntegrity();
+  if (!integrity.ok) {
+    if (req.path.startsWith('/api')) {
+      return res.status(503).json({
+        error: 'SYSTEM HALTED: Core developer attribution integrity verification failed.',
+        detail: integrity.reason,
+        code: 'ATTRIBUTION_INTEGRITY_FAILURE',
+      });
+    }
+    return res
+      .status(503)
+      .setHeader('Content-Type', 'text/html; charset=utf-8')
+      .send(renderSystemHaltedHtml(integrity.reason));
+  }
+  next();
+});
+
 app.use(express.json({ limit: '50mb' }));
 
 const upload = multer({
@@ -2302,6 +2483,10 @@ app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
 
 async function startServer() {
   const PORT = 3000;
+  const bootIntegrity = evaluateSystemIntegrity(true);
+  if (!bootIntegrity.ok) {
+    console.error(`[FATAL] Attribution integrity check failed at boot: ${bootIntegrity.reason}`);
+  }
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

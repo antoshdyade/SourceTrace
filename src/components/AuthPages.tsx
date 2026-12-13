@@ -4,6 +4,7 @@ import { BillingCycle, SubscriptionPlan, TenantSubscription, UserAccount } from 
 import { apiFetch, readJsonSafe, setAuthToken } from '../utils/apiClient';
 import { BrandLogo } from './BrandLogo';
 import { SiteFooter } from './SiteFooter';
+import { IntegrityLockScreen, useAttributionWatchdog } from './IntegrityLockScreen';
 
 interface AuthPagesProps {
   onAuthenticated: (payload: {
@@ -32,6 +33,9 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ onAuthenticated }) => {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [manualLockdown, setManualLockdown] = useState<string | null>(null);
+  const watchdogFailure = useAttributionWatchdog(true);
+  const integrityFailure = manualLockdown ?? watchdogFailure;
 
   useEffect(() => {
     fetch('/api/plans')
@@ -103,6 +107,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ onAuthenticated }) => {
       setIsSubmitting(false);
     }
   };
+
+  if (integrityFailure) {
+    return <IntegrityLockScreen reason={integrityFailure} />;
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
@@ -404,7 +412,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ onAuthenticated }) => {
           </form>
         )}
       </div>
-      <SiteFooter />
+      <SiteFooter onIntegrityViolation={(reason) => setManualLockdown(reason)} />
     </div>
   );
 };

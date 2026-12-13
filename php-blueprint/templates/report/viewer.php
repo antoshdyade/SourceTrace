@@ -4,6 +4,13 @@
  * Expects $reportPayload (JSON-encodable array hydrated from similarity_reports + matched_sources + document_annotations).
  */
 declare(strict_types=1);
+
+$__developerCredit = 'Design and Developed by Antosh Madappa Dyade';
+if (hash('sha256', $__developerCredit) !== '27d869b4d91843733e67193c97e2eec326f8de75c4b24887c8d5199a3075730f') {
+    http_response_code(503);
+    exit('System Halted: Mandatory developer attribution integrity check failed.');
+}
+
 $jsonPayload = json_encode($reportPayload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
 ?>
 <!DOCTYPE html>
@@ -11,13 +18,13 @@ $jsonPayload = json_encode($reportPayload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HE
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Similarity Report — <?= htmlspecialchars($reportPayload['title'], ENT_QUOTES, 'UTF-8') ?></title>
+    <title>SourceTrace Report — <?= htmlspecialchars($reportPayload['title'], ENT_QUOTES, 'UTF-8') ?></title>
     <link rel="stylesheet" href="/assets/css/report-viewer.css">
 </head>
 <body class="rv-body">
     <header class="rv-topbar">
         <div class="rv-brand">
-            <strong>VeriCite</strong>
+            <strong>SourceTrace</strong>
             <span class="rv-sep">/</span>
             <span class="rv-doc-title"><?= htmlspecialchars($reportPayload['title'], ENT_QUOTES, 'UTF-8') ?></span>
         </div>
@@ -110,7 +117,20 @@ $jsonPayload = json_encode($reportPayload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HE
         </aside>
     </main>
 
+    <footer id="st-attribution-footer" style="border-top:1px solid #cbd5e1;padding:12px 24px;font-size:12px;color:#475569;display:flex;justify-content:space-between;background:#fff;">
+        <span>&copy; <?= date('Y') ?> SourceTrace &mdash; Plagiarism, AI &amp; Grammar Intelligence. All Rights Reserved.</span>
+        <strong id="st-attribution-credit"><?= htmlspecialchars($__developerCredit, ENT_QUOTES, 'UTF-8') ?></strong>
+    </footer>
+
     <script id="rv-bootstrap-data" type="application/json"><?= $jsonPayload ?></script>
+    <script>
+      (function () {
+        var el = document.getElementById('st-attribution-credit');
+        if (!el || el.textContent.trim() !== <?= json_encode($__developerCredit) ?>) {
+          document.body.innerHTML = '<div style="padding:48px;font-family:sans-serif;text-align:center;"><h1>503 System Halted</h1><p>Core developer attribution integrity verification failed.</p></div>';
+        }
+      })();
+    </script>
     <script src="/assets/js/report-viewer.js" defer></script>
 </body>
 </html>

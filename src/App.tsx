@@ -22,6 +22,7 @@ import { RepositoryManager } from './components/RepositoryManager';
 import { AccountingAdminModule } from './components/AccountingAdminModule';
 import { ComplianceAndCode } from './components/ComplianceAndCode';
 import { SiteFooter } from './components/SiteFooter';
+import { IntegrityLockScreen, useAttributionWatchdog } from './components/IntegrityLockScreen';
 
 type WorkspaceView = 'viewer' | 'submit' | 'studio' | 'repository' | 'account' | 'admin' | 'compliance';
 
@@ -44,6 +45,10 @@ export default function App() {
   const [selectedTenantId, setSelectedTenantId] = useState<string>('ten-northbridge');
   const [studioPrefill, setStudioPrefill] = useState<StudioPrefill | null>(null);
   const [scannerPrefill, setScannerPrefill] = useState<{ title: string; text: string } | null>(null);
+  const [manualLockdown, setManualLockdown] = useState<string | null>(null);
+  const watchdogFailure = useAttributionWatchdog(authChecked);
+  const integrityFailure = manualLockdown ?? watchdogFailure;
+
   const [filters, setFilters] = useState<ExclusionFilters>({
     excludeQuotes: false,
     excludeBibliography: false,
@@ -170,6 +175,10 @@ export default function App() {
     setActiveReportId('');
     setView('viewer');
   };
+
+  if (integrityFailure) {
+    return <IntegrityLockScreen reason={integrityFailure} />;
+  }
 
   if (!authChecked) {
     return (
@@ -483,7 +492,10 @@ export default function App() {
 
         {view === 'compliance' && isAdmin && <ComplianceAndCode />}
       </main>
-      <SiteFooter brandName={adminState?.settings.brandName || brandName} />
+      <SiteFooter
+        brandName={adminState?.settings.brandName || brandName}
+        onIntegrityViolation={(reason) => setManualLockdown(reason)}
+      />
     </div>
   );
 }

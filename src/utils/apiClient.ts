@@ -1,3 +1,5 @@
+import { isIntegrityLockedDown, verifyAttributionIntegrity } from './branding';
+
 let memoryToken: string | null = null;
 
 export function getAuthToken(): string | null {
@@ -9,6 +11,11 @@ export function setAuthToken(token: string | null): void {
 }
 
 export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  if (isIntegrityLockedDown()) {
+    throw new Error('System halted: core attribution integrity check failed.');
+  }
+  verifyAttributionIntegrity();
+
   const token = getAuthToken();
   const headers = new Headers(init.headers);
   if (token && !headers.has('Authorization')) {

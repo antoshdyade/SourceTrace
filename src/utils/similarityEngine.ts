@@ -1,5 +1,5 @@
 import { ExclusionFilters, MatchedSource, SimilarityReport, SourceType } from '../types/report';
-import { BRAND_NAME, getCopyrightNotice } from './branding';
+import { BRAND_NAME, getCopyrightNotice, verifyAttributionIntegrity } from './branding';
 
 export interface SourcePaletteItem {
   bg: string;
@@ -143,6 +143,11 @@ export function downloadStandaloneReportHtml(
   metrics: CalculatedReportMetrics,
   filters: ExclusionFilters,
 ): void {
+  const verifiedCredit = verifyAttributionIntegrity();
+  const copyrightNotice = getCopyrightNotice(BRAND_NAME);
+  if (!copyrightNotice.includes(verifiedCredit)) {
+    throw new Error('SYSTEM_INTEGRITY_HALT: Report HTML attribution missing.');
+  }
   const text = report.extractedText;
   const boundaries = new Set<number>([0, text.length]);
   for (const m of metrics.activeMatches) {
@@ -221,7 +226,7 @@ export function downloadStandaloneReportHtml(
     <tbody>${sourcesHtml || '<tr><td colspan="3" style="padding:8px;">No matched sources under active filters.</td></tr>'}</tbody>
   </table>
   <footer style="margin-top:36px;padding-top:14px;border-top:1px solid #cbd5e1;font-size:12px;color:#64748b;">
-    ${escapeHtml(getCopyrightNotice(BRAND_NAME))}
+    ${escapeHtml(copyrightNotice)}
   </footer>
 </body>
 </html>`;

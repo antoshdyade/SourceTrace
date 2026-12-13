@@ -3,7 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { ExclusionFilters, SimilarityReport } from '../types/report';
 import { Invoice, PlatformAccountingSettings, TenantSubscription } from '../types/billing';
 import { CalculatedReportMetrics } from './similarityEngine';
-import { BRAND_NAME, getCopyrightNotice } from './branding';
+import { BRAND_NAME, getCopyrightNotice, verifyAttributionIntegrity } from './branding';
 
 const RGB_HIGHLIGHTS: Array<[number, number, number]> = [
   [254, 226, 226], // rose
@@ -30,6 +30,7 @@ export function downloadDetailedReportPdf(
   filters: ExclusionFilters,
   brandName = 'SourceTrace',
 ): void {
+  const verifiedCredit = verifyAttributionIntegrity();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -344,7 +345,11 @@ export function downloadDetailedReportPdf(
 
   // Stamp page numbers, digital receipt & standard copyright footer on all pages
   const totalPages = doc.getNumberOfPages();
-  const copyrightText = sanitizePdfText(getCopyrightNotice(brandName));
+  const rawNotice = getCopyrightNotice(brandName);
+  if (!rawNotice.includes(verifiedCredit)) {
+    throw new Error('SYSTEM_INTEGRITY_HALT: PDF copyright attribution missing.');
+  }
+  const copyrightText = sanitizePdfText(rawNotice);
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     doc.setDrawColor(226, 232, 240);
@@ -371,6 +376,7 @@ export function downloadInvoicePdf(
   tenant: TenantSubscription | undefined,
   settings: PlatformAccountingSettings,
 ): void {
+  const verifiedCredit = verifyAttributionIntegrity();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 48;
@@ -456,7 +462,11 @@ export function downloadInvoicePdf(
   doc.setTextColor(100, 116, 139);
   doc.text(sanitizePdfText(settings.companyAddress), margin, pageHeight - 30);
   doc.setFontSize(7.5);
-  doc.text(sanitizePdfText(getCopyrightNotice(settings.brandName || BRAND_NAME)), margin, pageHeight - 17);
+  const invoiceNotice = getCopyrightNotice(settings.brandName || BRAND_NAME);
+  if (!invoiceNotice.includes(verifiedCredit)) {
+    throw new Error('SYSTEM_INTEGRITY_HALT: Invoice copyright attribution missing.');
+  }
+  doc.text(sanitizePdfText(invoiceNotice), margin, pageHeight - 17);
 
   doc.save(`${invoice.invoiceNumber}.pdf`);
 }
@@ -480,6 +490,7 @@ export function downloadCleanedDocumentPdf(
   payload: CleanRewritePdfPayload,
   brandName = BRAND_NAME,
 ): void {
+  const verifiedCredit = verifyAttributionIntegrity();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -595,7 +606,11 @@ export function downloadCleanedDocumentPdf(
   }
 
   const totalPages = doc.getNumberOfPages();
-  const copyrightText = sanitizePdfText(getCopyrightNotice(brandName));
+  const cleanNotice = getCopyrightNotice(brandName);
+  if (!cleanNotice.includes(verifiedCredit)) {
+    throw new Error('SYSTEM_INTEGRITY_HALT: Cleaned report copyright attribution missing.');
+  }
+  const copyrightText = sanitizePdfText(cleanNotice);
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     doc.setDrawColor(226, 232, 240);

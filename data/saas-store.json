@@ -436,6 +436,14 @@
   ],
   "auditLogs": [
     {
+      "id": "aud-327ab46d",
+      "timestamp": "2026-12-13T18:41:27.283Z",
+      "actor": "admin@sourcetrace.io",
+      "action": "USER_LOGIN",
+      "target": "usr-admin",
+      "detail": "Signed in as admin."
+    },
+    {
       "id": "aud-6b172a11",
       "timestamp": "2026-12-13T18:20:16.321Z",
       "actor": "grant_revoke_test_1797186012589@example.com",
@@ -1346,7 +1354,7 @@
       "tenantId": "ten-northbridge",
       "passwordHash": "b20db13f0f6270dd22796ac44a184ef0:cc81a2d862d02cb6d187e60a350fa13293355e0a0d9cce33604e9e1032aa1f14707e6861fd10b62737cb4f7de8dbb56b58a2fdc74562ec2bb99eead27f895926",
       "createdAt": "2026-12-13T17:30:50.911Z",
-      "lastLoginAt": "2026-12-13T18:20:12.574Z"
+      "lastLoginAt": "2026-12-13T18:41:27.283Z"
     },
     {
       "id": "usr-admin-legacy",
@@ -1401,6 +1409,12 @@
       "userId": "usr-admin",
       "createdAt": "2026-12-13T18:20:12.574Z",
       "expiresAt": "2026-12-20T18:20:12.574Z"
+    },
+    {
+      "token": "ca9849bc3d268983528f088d37772b4ac29a5739b29f2086efd84c4db3b96ddf",
+      "userId": "usr-admin",
+      "createdAt": "2026-12-13T18:41:27.283Z",
+      "expiresAt": "2026-12-20T18:41:27.283Z"
     }
   ]
 }
